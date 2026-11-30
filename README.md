@@ -58,3 +58,22 @@ Production preview проверяет локальную сборку; конф�
 | `vi.mock()` и `vi.mocked()` | Подмена модуля useOrderStream и типизированная настройка результата для проверки состояний FeedPage | [feed.spec.tsx](src/pages/feed/feed.spec.tsx) |
 | `vi.useFakeTimers()`, `vi.advanceTimersByTime()` и `act` | Появление элементов OrderDetails через 10 секунд и очистка таймера | [order-details.spec.tsx](src/components/order-details/order-details.spec.tsx) |
 | `vi.useFakeTimers()` и `vi.advanceTimersByTimeAsync()` | Задержки переподключения потока заказов и отмена ожидающего повтора | [order-stream.spec.ts](src/services/orders/order-stream.spec.ts) |
+| `vi.stubGlobal()` и `vi.fn()` | Ручная подмена fetch для проверки HTTP-контрактов API | [burger-api.spec.ts](src/services/api/burger-api.spec.ts) |
+| MSW: `setupServer()`, `http` и `server.use()` | Перехват HTTP-запросов каталога, профиля и выхода с настоящими store и RTK Query | [burger-api.msw.spec.ts](src/services/api/burger-api.msw.spec.ts) |
+| MSW и управляемый Promise | Два параллельных запроса получают 401, используют один общий refresh и повторяются с новым токеном | [base-query-with-reauth.msw.spec.ts](src/services/api/base-query-with-reauth.msw.spec.ts) |
+
+### Сравнение ручной подмены fetch и MSW
+
+Часть сценариев намеренно дублируется исключительно в образовательных целях, чтобы сравнить два подхода. В исходных API-тестах fetch подменяется средствами Vitest; в MSW-примерах ответы задаются обработчиками конкретных HTTP-маршрутов. Оба MSW-набора работают в Node через `setupServer()`.
+
+Для сравнения HTTP-контрактов откройте [burger-api.spec.ts](src/services/api/burger-api.spec.ts) и [burger-api.msw.spec.ts](src/services/api/burger-api.msw.spec.ts): у соответствующих сценариев совпадают названия. Запуск из корня приложения в PowerShell:
+
+```powershell
+npm.cmd test -- --run src/services/api/burger-api.spec.ts src/services/api/burger-api.msw.spec.ts
+```
+
+Для сравнения общего refresh откройте [base-query-with-reauth.spec.ts](src/services/api/base-query-with-reauth.spec.ts) и [base-query-with-reauth.msw.spec.ts](src/services/api/base-query-with-reauth.msw.spec.ts). MSW-пример ограничен двумя потребителями, PATCH и GET пользователя; исходный файл дополнительно проверяет другие сценарии и гонки.
+
+```powershell
+npm.cmd test -- --run src/services/api/base-query-with-reauth.spec.ts src/services/api/base-query-with-reauth.msw.spec.ts
+```
