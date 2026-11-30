@@ -43,3 +43,16 @@ Production preview проверяет локальную сборку; конф�
 		'@utils': path.resolve(__dirname, './src/utils'),
 	},
 ```
+
+## Примеры тестирования
+
+Примеры применения инструментов в тестах проекта.
+В таблице указаны файлы, с которых удобно начать знакомство.
+
+| Инструмент | Что показывает пример | Файл |
+| --- | --- | --- |
+| `vi.fn()` | Подмена callback обработчика, переданного компоненту | [modal.spec.tsx](src/components/modal/modal.spec.tsx) |
+| `vi.spyOn()` | Имитация ошибки метода localStorage | [password-recovery-storage.spec.ts](src/services/password-recovery/password-recovery-storage.spec.ts) |
+| `vi.stubGlobal()` | Подмена WebSocket тестовой реализацией | [order-stream.spec.ts](src/services/orders/order-stream.spec.ts) |
+| `vi.stubGlobal()` | Подмена localStorage отдельным хранилищем для каждого теста | [password-recovery-storage.spec.ts](src/services/password-recovery/password-recovery-storage.spec.ts) |
+| `vi.mock()` и `vi.mocked()` | Подмена модуля useOrderStream и типизированная настройка результата для проверки состояний FeedPage | [feed.spec.tsx](src/pages/feed/feed.spec.tsx) |
