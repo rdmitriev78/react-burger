@@ -61,10 +61,11 @@ Production preview проверяет локальную сборку; конф�
 | `vi.stubGlobal()` и `vi.fn()` | Ручная подмена fetch для проверки HTTP-контрактов API | [burger-api.spec.ts](src/services/api/burger-api.spec.ts) |
 | MSW: `setupServer()`, `http` и `server.use()` | Перехват HTTP-запросов каталога, профиля и выхода с настоящими store и RTK Query | [burger-api.msw.spec.ts](src/services/api/burger-api.msw.spec.ts) |
 | MSW и управляемый Promise | Два параллельных запроса получают 401, используют один общий refresh и повторяются с новым токеном | [base-query-with-reauth.msw.spec.ts](src/services/api/base-query-with-reauth.msw.spec.ts) |
+| MSW, Testing Library и MemoryRouter | Пользователь входит и возвращается в профиль, исправляет ошибочный пароль и восстанавливает сохранённую сессию | [auth-flow.msw.spec.tsx](src/pages/auth-flow.msw.spec.tsx) |
 
 ### Сравнение ручной подмены fetch и MSW
 
-Часть сценариев намеренно дублируется исключительно в образовательных целях, чтобы сравнить два подхода. В исходных API-тестах fetch подменяется средствами Vitest; в MSW-примерах ответы задаются обработчиками конкретных HTTP-маршрутов. Оба MSW-набора работают в Node через `setupServer()`.
+Часть сценариев намеренно дублируется исключительно в образовательных целях, чтобы сравнить два подхода. В исходных API- и auth-flow-тестах fetch подменяется средствами Vitest; в MSW-примерах ответы задаются обработчиками конкретных HTTP-маршрутов. Для перехвата используется `setupServer()`: API-примеры работают в окружении Node, а auth-flow — в jsdom.
 
 Для сравнения HTTP-контрактов откройте [burger-api.spec.ts](src/services/api/burger-api.spec.ts) и [burger-api.msw.spec.ts](src/services/api/burger-api.msw.spec.ts): у соответствующих сценариев совпадают названия. Запуск из корня приложения в PowerShell:
 
@@ -77,3 +78,11 @@ npm.cmd test -- --run src/services/api/burger-api.spec.ts src/services/api/burge
 ```powershell
 npm.cmd test -- --run src/services/api/base-query-with-reauth.spec.ts src/services/api/base-query-with-reauth.msw.spec.ts
 ```
+
+Для сравнения пользовательских потоков откройте [auth-flow.spec.tsx](src/pages/auth-flow.spec.tsx) и [auth-flow.msw.spec.tsx](src/pages/auth-flow.msw.spec.tsx). Новый MSW-набор содержит три сценария: вход с возвратом на защищённый адрес, ошибка пароля с успешным повтором и восстановление сохранённой сессии с показом профиля. Testing Library проверяет интерфейс, а MemoryRouter — переходы между страницами; компоненты, store и RTK Query остаются настоящими.
+
+```powershell
+npm.cmd test -- --run src/pages/auth-flow.spec.tsx src/pages/auth-flow.msw.spec.tsx
+```
+
+В этих auth-flow-примерах локальный адаптер Request обходит несовместимость AbortSignal из jsdom и Node. Отмена HTTP-запросов новым MSW-набором не проверяется.
