@@ -56,3 +56,5 @@ Production preview проверяет локальную сборку; конф�
 | `vi.stubGlobal()` | Подмена WebSocket тестовой реализацией | [order-stream.spec.ts](src/services/orders/order-stream.spec.ts) |
 | `vi.stubGlobal()` | Подмена localStorage отдельным хранилищем для каждого теста | [password-recovery-storage.spec.ts](src/services/password-recovery/password-recovery-storage.spec.ts) |
 | `vi.mock()` и `vi.mocked()` | Подмена модуля useOrderStream и типизированная настройка результата для проверки состояний FeedPage | [feed.spec.tsx](src/pages/feed/feed.spec.tsx) |
+| `vi.useFakeTimers()`, `vi.advanceTimersByTime()` и `act` | Появление элементов OrderDetails через 10 секунд и очистка таймера | [order-details.spec.tsx](src/components/order-details/order-details.spec.tsx) |
+| `vi.useFakeTimers()` и `vi.advanceTimersByTimeAsync()` | Задержки переподключения потока заказов и отмена ожидающего повтора | [order-stream.spec.ts](src/services/orders/order-stream.spec.ts) |
