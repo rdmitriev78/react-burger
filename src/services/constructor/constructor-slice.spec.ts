@@ -8,6 +8,7 @@ import {
   orderSubmissionSucceeded,
   startOrderSubmission,
 } from '@services/order/order-slice';
+import { rootReducer } from '@services/store';
 
 import {
   addIngredient,
@@ -15,6 +16,9 @@ import {
   moveIngredient,
   removeIngredient,
   resetConstructor,
+  selectCanOrder,
+  selectIngredientCounts,
+  selectOrderPrice,
   setBun,
 } from './constructor-slice';
 
@@ -32,6 +36,88 @@ const createFilledState = (): TState => ({
     { id: 'second', ingredient: sauce },
     { id: 'third', ingredient: main },
   ],
+});
+
+describe('constructor selectors', () => {
+  const filledRoot = (): ReturnType<typeof rootReducer> => {
+    let state = rootReducer(undefined, setBun(bun));
+    state = rootReducer(state, addIngredient(main));
+    state = rootReducer(state, addIngredient(sauce));
+    return rootReducer(state, addIngredient(main));
+  };
+
+  it('возвращает нулевую цену и пустые количества для пустого состава', () => {
+    const state = rootReducer(undefined, { type: 'test/init' });
+    expect(selectOrderPrice(state)).toBe(0);
+    expect(selectIngredientCounts(state)).toEqual(new Map());
+  });
+
+  it('учитывает булку дважды без начинок', () => {
+    const state = rootReducer(undefined, setBun(bun));
+    expect(selectOrderPrice(state)).toBe(40);
+    expect(selectIngredientCounts(state)).toEqual(new Map([[bun._id, 2]]));
+  });
+
+  it('суммирует цену экземпляров и объединяет количества по ID ингредиента', () => {
+    const state = filledRoot();
+    expect(selectOrderPrice(state)).toBe(670);
+    expect(selectIngredientCounts(state)).toEqual(
+      new Map([
+        [bun._id, 2],
+        [main._id, 2],
+        [sauce._id, 1],
+      ])
+    );
+  });
+
+  it('уменьшает цену и количество после удаления одного повторного экземпляра', () => {
+    const state = filledRoot();
+    const [first, second, third] = state.burgerConstructor.ingredients;
+    const next = rootReducer(state, removeIngredient(first.id));
+    expect(next.burgerConstructor.ingredients).toEqual([second, third]);
+    expect(selectOrderPrice(next)).toBe(370);
+    expect(selectIngredientCounts(next)).toEqual(
+      new Map([
+        [bun._id, 2],
+        [main._id, 1],
+        [sauce._id, 1],
+      ])
+    );
+  });
+
+  it('при перестановке сохраняет цену, количества и прежнюю ссылку Map', () => {
+    const state = filledRoot();
+    const counts = selectIngredientCounts(state);
+    const [first, second] = state.burgerConstructor.ingredients;
+    const next = rootReducer(
+      state,
+      moveIngredient({ draggedId: first.id, targetId: second.id })
+    );
+    expect(next.burgerConstructor.ingredients).not.toEqual(
+      state.burgerConstructor.ingredients
+    );
+    expect(selectOrderPrice(next)).toBe(670);
+    expect(selectIngredientCounts(next)).toBe(counts);
+    expect(selectIngredientCounts(next)).toEqual(
+      new Map([
+        [bun._id, 2],
+        [main._id, 2],
+        [sauce._id, 1],
+      ])
+    );
+  });
+
+  it.each([
+    [false, false, false],
+    [true, false, false],
+    [false, true, false],
+    [true, true, true],
+  ])('готовность: булка=%s, начинка=%s → %s', (hasBun, hasFilling, expected) => {
+    let state = rootReducer(undefined, { type: 'test/init' });
+    if (hasBun) state = rootReducer(state, setBun(bun));
+    if (hasFilling) state = rootReducer(state, addIngredient(main));
+    expect(selectCanOrder(state)).toBe(expected);
+  });
 });
 
 describe('constructor reducer', () => {

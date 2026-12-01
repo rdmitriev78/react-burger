@@ -62,6 +62,23 @@ Production preview проверяет локальную сборку; конф�
 | MSW: `setupServer()`, `http` и `server.use()` | Перехват HTTP-запросов каталога, профиля и выхода с настоящими store и RTK Query | [burger-api.msw.spec.ts](src/services/api/burger-api.msw.spec.ts) |
 | MSW и управляемый Promise | Два параллельных запроса получают 401, используют один общий refresh и повторяются с новым токеном | [base-query-with-reauth.msw.spec.ts](src/services/api/base-query-with-reauth.msw.spec.ts) |
 | MSW, Testing Library и MemoryRouter | Пользователь входит и возвращается в профиль, исправляет ошибочный пароль и восстанавливает сохранённую сессию | [auth-flow.msw.spec.tsx](src/pages/auth-flow.msw.spec.tsx) |
+| `rootReducer` и `it.each()` | Цена и количества ингредиентов, сохранение ссылки Map при перестановке, готовность состава к оформлению | [constructor-slice.spec.ts](src/services/constructor/constructor-slice.spec.ts) |
+| `burgerApi.util.upsertQueryData()` | Наполнение настоящего кеша без HTTP для проверки поиска, группировки и обновления каталога | [ingredients-selectors.spec.ts](src/services/ingredients/ingredients-selectors.spec.ts) |
+| MSW, управляемый Promise, `vi.useFakeTimers()` и `vi.spyOn()` | Отправка заказа через настоящий store: блокировка дублей, ошибки, повтор, отмена HTTP и очистка таймера | [order-thunks.spec.ts](src/services/order/order-thunks.spec.ts) |
+
+### Селекторы и оформление заказа
+
+В `constructor-slice.spec.ts` отдельная группа `constructor selectors` проверяет экспортируемые селекторы на корневом состоянии: двойную булку, повторные начинки, удаление экземпляра и четыре сочетания наличия булки и начинок. При перестановке дополнительно проверяется сохранение ссылки на Map количеств.
+
+В `ingredients-selectors.spec.ts` кеш заполняется через `upsertQueryData`: проверяются отсутствие данных, поиск по ID, порядок внутри групп и замена каталога. Пустой массив здесь проверяет поведение селекторов; HTTP-endpoint каталога такой ответ отклоняет.
+
+В `order-thunks.spec.ts` операции `submitOrder` и `stopWaiting`, store и RTK Query остаются настоящими. MSW перехватывает POST заказа, а управляемый Promise удерживает ответ для проверки дублей и ручной остановки. Поддельные таймеры проверяют границу 60 секунд; отмена подтверждается через HTTP-сигнал, очистка таймера — до общей очистки теста.
+
+Запуск этих трёх файлов из корня приложения в PowerShell:
+
+```powershell
+npm.cmd test -- --run src/services/constructor/constructor-slice.spec.ts src/services/ingredients/ingredients-selectors.spec.ts src/services/order/order-thunks.spec.ts
+```
 
 ### Сравнение ручной подмены fetch и MSW
 
