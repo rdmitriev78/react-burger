@@ -52,6 +52,8 @@ Production preview проверяет локальную сборку; конф�
 | Инструмент | Что показывает пример | Файл |
 | --- | --- | --- |
 | `vi.fn()` | Подмена callback обработчика, переданного компоненту | [modal.spec.tsx](src/components/modal/modal.spec.tsx) |
+| Testing Library и Vitest: `render()`, `asFragment()` и `toMatchSnapshot()` | Снимки DOM: изображение и пищевая ценность ингредиента, сообщение ошибки и кнопка | [ingredient-details.spec.tsx](src/components/ingredient-details/ingredient-details.spec.tsx), [error-view.spec.tsx](src/components/error-view/error-view.spec.tsx) |
+| `userEvent.setup()` и `user.click()` | Пользовательский клик вызывает обработчик кнопки ошибки один раз | [error-view.spec.tsx](src/components/error-view/error-view.spec.tsx) |
 | `vi.spyOn()` | Имитация ошибки метода localStorage | [password-recovery-storage.spec.ts](src/services/password-recovery/password-recovery-storage.spec.ts) |
 | `vi.stubGlobal()` | Подмена WebSocket тестовой реализацией | [order-stream.spec.ts](src/services/orders/order-stream.spec.ts) |
 | `vi.stubGlobal()` | Подмена localStorage отдельным хранилищем для каждого теста | [password-recovery-storage.spec.ts](src/services/password-recovery/password-recovery-storage.spec.ts) |
@@ -65,6 +67,28 @@ Production preview проверяет локальную сборку; конф�
 | `rootReducer` и `it.each()` | Цена и количества ингредиентов, сохранение ссылки Map при перестановке, готовность состава к оформлению | [constructor-slice.spec.ts](src/services/constructor/constructor-slice.spec.ts) |
 | `burgerApi.util.upsertQueryData()` | Наполнение настоящего кеша без HTTP для проверки поиска, группировки и обновления каталога | [ingredients-selectors.spec.ts](src/services/ingredients/ingredients-selectors.spec.ts) |
 | MSW, управляемый Promise, `vi.useFakeTimers()` и `vi.spyOn()` | Отправка заказа через настоящий store: блокировка дублей, ошибки, повтор, отмена HTTP и очистка таймера | [order-thunks.spec.ts](src/services/order/order-thunks.spec.ts) |
+
+### Снимки DOM и пользовательские взаимодействия
+
+В `ingredient-details.spec.tsx` и `error-view.spec.tsx` функция `render()` из `@testing-library/react` выводит компонент в jsdom, а `asFragment()` возвращает снимок его DOM. Проверка `expect(asFragment()).toMatchSnapshot()` из Vitest сравнивает разметку с эталоном в соседней папке `__snapshots__/`. Фиксированные props делают результат воспроизводимым; разные значения пищевых показателей помогают заметить их перестановку.
+
+В отдельном тесте `ErrorView` библиотека `@testing-library/user-event` проверяет взаимодействие: `userEvent.setup()` создаёт пользователя, а `await user.click(...)` выполняет клик по кнопке, найденной по роли и доступному имени. Тест подтверждает, что callback не вызван до клика и вызван один раз после него. Сам snapshot работу обработчика не проверяет.
+
+Это снимки структуры DOM, текстов и атрибутов, а не скриншоты: они не проверяют оформление через CSS и расположение элементов на экране.
+
+Запуск двух файлов из корня приложения в PowerShell:
+
+```powershell
+npm.cmd test -- --run src/components/ingredient-details/ingredient-details.spec.tsx src/components/error-view/error-view.spec.tsx
+```
+
+При первом запуске Vitest создаёт отсутствующие эталоны. Прочитайте их и проверьте соответствие ожидаемой разметке; сохраняйте `.snap` в репозитории вместе с тестами. Для намеренного изменения разметки обновите только эти эталоны:
+
+```powershell
+npm.cmd test -- --run src/components/ingredient-details/ingredient-details.spec.tsx src/components/error-view/error-view.spec.tsx --update
+```
+
+Перед обновлением убедитесь, что изменение поведения ожидаемо; после обновления проверьте diff файлов `.snap` и повторите запуск без `--update`. Не обновляйте снимки только ради устранения падения теста.
 
 ### Селекторы и оформление заказа
 
