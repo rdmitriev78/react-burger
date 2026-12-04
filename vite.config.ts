@@ -32,6 +32,6 @@ export default defineConfig({
     setupFiles: ['./vitest-setup.ts'],
   },
   server: {
-    open: true,
+    open: !process.env.PLAYWRIGHT_TEST,
   },
 });

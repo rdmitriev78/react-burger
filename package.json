@@ -6,7 +6,7 @@
   "scripts": {
     "build": "vite build",
     "commit": "cz",
-    "check": "npm run typecheck && stylelint \"src/**/*.css\" && eslint src/",
+    "check": "npm run typecheck && stylelint \"src/**/*.css\" && eslint src/ e2e/",
     "e2e": "npx playwright test",
     "e2e:ui": "npx playwright test --ui",
     "dev": "vite",
