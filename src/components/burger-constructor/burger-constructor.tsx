@@ -40,21 +40,26 @@ export const BurgerConstructor = memo(function BurgerConstructor({
     },
     []
   );
-  const handleOrderClick = useCallback((): void => {
-    if (!canOrder || !bun || isCheckingSession) return;
-    if (authStatus !== 'authenticated') {
-      onLogin();
-      return;
-    }
+  const handleOrderClick = useCallback(
+    (event: React.SyntheticEvent): void => {
+      if (!canOrder || !bun || isCheckingSession) return;
+      if (authStatus !== 'authenticated') {
+        onLogin();
+        return;
+      }
 
-    // Передаём состав на момент нажатия, сохраняя порядок и повторяющиеся ингредиенты.
-    // Одна выбранная булка представлена двумя идентификаторами: сверху и снизу.
-    void submitOrder([
-      bun._id,
-      ...ingredients.map(({ ingredient }) => ingredient._id),
-      bun._id,
-    ]);
-  }, [authStatus, bun, canOrder, ingredients, isCheckingSession, onLogin, submitOrder]);
+      // WebKit не фокусирует кнопку при клике мышью; модалка должна запомнить инициатор.
+      (event.currentTarget as HTMLButtonElement).focus();
+      // Передаём состав на момент нажатия, сохраняя порядок и повторяющиеся ингредиенты.
+      // Одна выбранная булка представлена двумя идентификаторами: сверху и снизу.
+      void submitOrder([
+        bun._id,
+        ...ingredients.map(({ ingredient }) => ingredient._id),
+        bun._id,
+      ]);
+    },
+    [authStatus, bun, canOrder, ingredients, isCheckingSession, onLogin, submitOrder]
+  );
 
   console.log('BurgerConstructor', bun, ingredients);
 
@@ -139,7 +144,9 @@ export const BurgerConstructor = memo(function BurgerConstructor({
 
       <div className={`${styles.burger_price} mr-4 ml-4`}>
         <div className={styles.burger_price_value}>
-          <div className="text text_type_digits-medium">{orderPrice}</div>
+          <div data-testid="constructor-price" className="text text_type_digits-medium">
+            {orderPrice}
+          </div>
           <span className={styles.visually_hidden}> кредитов</span>
           <span aria-hidden="true">
             <CurrencyIcon type="primary" />

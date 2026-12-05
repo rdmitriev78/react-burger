@@ -7,6 +7,8 @@ import { createTestStorage } from '@services/auth/auth-test-utils';
 import { readTokens, saveTokens } from '@services/auth/token-storage';
 import { createTestStore } from '@services/store-test-utils';
 
+import type { TPasswordRecoveryResponse } from '@services/password-recovery/password-recovery.types';
+
 const user = { name: 'Тест', email: 'test@example.test' };
 
 const tokens = { accessToken: 'Bearer old', refreshToken: 'old-refresh' };
@@ -265,5 +267,72 @@ describe('HTTP-контракты burgerApi', () => {
     expect(requests[0].headers.get('authorization')).toBeNull();
     expect(readTokens()).toEqual(tokens);
     expect(app.getState().auth).toEqual(before);
+  });
+
+  describe('восстановление и сброс пароля', () => {
+    const email = { email: 'recovery@example.test' };
+    const reset = { password: 'x', token: ' 00-AbC ' };
+    const send = (isReset: boolean): Promise<TPasswordRecoveryResponse> =>
+      isReset
+        ? app.dispatch(burgerApi.endpoints.resetPassword.initiate(reset)).unwrap()
+        : app
+            .dispatch(burgerApi.endpoints.requestPasswordReset.initiate(email))
+            .unwrap();
+
+    beforeEach(() => {
+      respond = (): Response => json({ success: true, message: 'Любой успешный текст' });
+    });
+
+    describe.each([false, true])('операция сброса: %s', (isReset) => {
+      it('передаёт POST и точное тело без токена и не устанавливает сессию', async () => {
+        localStorage.setItem('accessToken', 'Bearer existing');
+        localStorage.setItem('refreshToken', 'existing-refresh');
+        const auth = app.getState().auth;
+        expect(await send(isReset)).toEqual({
+          success: true,
+          message: 'Любой успешный текст',
+        });
+        expect(requests).toHaveLength(1);
+        expect(requests[0].method).toBe('POST');
+        expect(new URL(requests[0].url).pathname).toBe(
+          isReset ? '/api/password-reset/reset' : '/api/password-reset'
+        );
+        expect(requests[0].headers.get('authorization')).toBeNull();
+        expect(await requests[0].json()).toEqual(isReset ? reset : email);
+        expect(app.getState().auth).toEqual(auth);
+        expect(localStorage.getItem('accessToken')).toBe('Bearer existing');
+      });
+
+      it.each([400, 401, 403, 500])(
+        'не обновляет токены и не повторяет HTTP %s',
+        async (status) => {
+          localStorage.setItem('accessToken', 'Bearer existing');
+          localStorage.setItem('refreshToken', 'existing-refresh');
+          respond = (): Response => json({ success: false }, status);
+          await expect(send(isReset)).rejects.toBeDefined();
+          expect(requests).toHaveLength(1);
+          expect(localStorage.getItem('refreshToken')).toBe('existing-refresh');
+        }
+      );
+
+      it.each([
+        null,
+        { success: false, message: 'Отказ' },
+        { success: true },
+        { success: true, message: 123 },
+      ])('отклоняет некорректный HTTP 200: %j', async (body) => {
+        respond = (): Response => json(body);
+        await expect(send(isReset)).rejects.toBeDefined();
+        expect(requests).toHaveLength(1);
+      });
+
+      it('обрабатывает сетевую ошибку без повторов', async () => {
+        respond = (): Response => {
+          throw new TypeError('Offline');
+        };
+        await expect(send(isReset)).rejects.toBeDefined();
+        expect(requests).toHaveLength(1);
+      });
+    });
   });
 });

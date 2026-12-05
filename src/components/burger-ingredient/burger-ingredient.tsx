@@ -65,6 +65,8 @@ export const BurgerIngredient = memo(function BurgerIngredient({
           return;
         }
 
+        // WebKit не фокусирует кнопку при клике: задаём цель возврата из модалки.
+        event.currentTarget.focus();
         onClick(ingredient);
       }}
     >

@@ -5,5 +5,14 @@ type TModalOverlayProps = {
 };
 
 export const ModalOverlay = ({ onClick }: TModalOverlayProps): React.JSX.Element => (
-  <div className={styles.overlay} onClick={onClick} aria-hidden="true" />
+  <div
+    data-testid="modal-overlay"
+    className={styles.overlay}
+    onMouseDown={(event) => {
+      // Клик по фону незакрываемого окна не должен уводить фокус на body.
+      event.preventDefault();
+    }}
+    onClick={onClick}
+    aria-hidden="true"
+  />
 );
