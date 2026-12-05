@@ -35,12 +35,14 @@ test('от деталей и перетаскивания до результа�
   api,
 }) => {
   await openConstructor(page);
+  const dialogs = page.getByRole('dialog');
   await card(page, main).click();
   await expectDetails(page, main);
-  await closeDialog(page);
+  await closeDialog(page, dialogs);
   for (const ingredient of [bun, main, sauce]) await add(page, ingredient);
   await expectComposition(page, [main, sauce], 370);
-  await orderButton(page).click();
+  const submit = orderButton(page);
+  await submit.click();
   await expect(
     page.getByRole('dialog', { name: 'Оформление заказа', exact: true })
   ).toBeVisible();
@@ -53,9 +55,9 @@ test('от деталей и перетаскивания до результа�
     success.getByText(String(orderResponse.order.number), { exact: true })
   ).toBeVisible();
   await expect(success.getByText(orderResponse.name, { exact: true })).toBeVisible();
-  await closeDialog(page);
+  await closeDialog(page, dialogs);
   await expect(page).toHaveURL('/');
-  await expectEmpty(page);
+  await expectEmpty(page, submit);
   expect(api.orders).toHaveLength(1);
 });
 
@@ -63,11 +65,12 @@ for (const state of ['empty', 'bun', 'main'] as const) {
   test(`оформление недоступно для ${state}`, async ({ page, api }) => {
     await openConstructor(page);
     if (state !== 'empty') await add(page, state === 'bun' ? bun : main);
-    await expect(orderButton(page)).toBeDisabled();
+    const submit = orderButton(page);
+    await expect(submit).toBeDisabled();
     expect(api.orders).toHaveLength(0);
     if (state === 'main') {
       await add(page, bun);
-      await expect(orderButton(page)).toBeEnabled();
+      await expect(submit).toBeEnabled();
       await expectComposition(page, [main], 340);
     }
   });
@@ -94,7 +97,7 @@ test('удаление выбранного повторного экземпл�
 });
 
 test('перестановка мышью меняет отправляемый порядок', async ({ page, api }) => {
-  await assemble(page);
+  const submit = await assemble(page);
   const targetRow = handle(page, sauce).locator('..');
   const bounds = await targetRow.boundingBox();
   expect(bounds).not.toBeNull();
@@ -103,18 +106,19 @@ test('перестановка мышью меняет отправляемый 
     targetPosition: { x: 40, y: bounds!.height - 8 },
   });
   await expectComposition(page, [sauce, main], 370);
-  await expect(page.getByRole('dialog')).toHaveCount(0);
-  await orderButton(page).click();
+  const dialogs = page.getByRole('dialog');
+  await expect(dialogs).toHaveCount(0);
+  await submit.click();
   await expect.poll(() => api.orders.length).toBe(1);
   await expectOrderRequest(api.orders[0], [sauce, main]);
   await api.respond(0);
-  await closeDialog(page);
+  await closeDialog(page, dialogs);
   expect(api.orders).toHaveLength(1);
 });
 
 for (const [index, finish] of ['Enter', 'Space', 'Escape', 'Tab'].entries()) {
   test(`клавиатурная перестановка с завершением ${finish}`, async ({ page, api }) => {
-    await assemble(page);
+    const submit = await assemble(page);
     const moving = handle(page, main);
     await moving.focus();
     await moving.press(index % 2 ? 'Space' : 'Enter');
@@ -134,7 +138,7 @@ for (const [index, finish] of ['Enter', 'Space', 'Escape', 'Tab'].entries()) {
     if (finish === 'Tab') await expect(moving).not.toBeFocused();
     else await expect(moving).toBeFocused();
     await expectComposition(page, [sauce, main], 370);
-    await orderButton(page).click();
+    await submit.click();
     await expect.poll(() => api.orders.length).toBe(1);
     await expectOrderRequest(api.orders[0], [sauce, main]);
     await api.respond(0);
@@ -143,12 +147,13 @@ for (const [index, finish] of ['Enter', 'Space', 'Escape', 'Tab'].entries()) {
 }
 
 test.describe('ошибка каталога', () => {
-  test.use({ catalogFailures: 1 });
+  test.use({ catalog: 'unavailable' });
   test('ручной повтор загружает каталог после HTTP 500', async ({ page, api }) => {
     await page.goto('/');
     await expect(
       page.getByRole('heading', { name: 'Не удалось загрузить ингредиенты' })
     ).toBeVisible();
+    await api.setCatalog('standard');
     await page.getByRole('button', { name: 'Повторить загрузку' }).click();
     await expect(card(page, bun)).toBeVisible();
     await expect(
@@ -156,35 +161,25 @@ test.describe('ошибка каталога', () => {
     ).toHaveCount(0);
     await expectEmpty(page);
     expect(api.catalogRequests).toHaveLength(2);
+    expect(
+      await Promise.all(
+        api.catalogRequests.map(async (request) => (await request.response())?.status())
+      )
+    ).toEqual([500, 200]);
     expect(api.orders).toHaveLength(0);
   });
 });
 
 test.describe('прокрутка каталога', () => {
-  test.use({
-    catalog: async ({ catalog }, provide): Promise<void> => {
-      await provide([
-        ...catalog,
-        ...Array.from({ length: 12 }, (_, index) => ({
-          ...main,
-          _id: `main-${index}`,
-          name: `Начинка ${index}`,
-        })),
-        ...Array.from({ length: 12 }, (_, index) => ({
-          ...sauce,
-          _id: `sauce-${index}`,
-          name: `Соус ${index}`,
-        })),
-      ]);
-    },
-  });
+  test.use({ catalog: 'extended' });
   test('вкладки и ручная прокрутка отражают выбранный раздел', async ({ page, api }) => {
     await openConstructor(page);
     const catalog = page.locator('main > section').first();
     const scroll = catalog.locator('.custom-scroll');
+    const activeTab = catalog.locator('.tab_type_current');
     for (const name of ['Начинки', 'Соусы', 'Булки']) {
       await catalog.locator('.tab').filter({ hasText: name }).click();
-      await expect(catalog.locator('.tab_type_current')).toHaveText(name);
+      await expect(activeTab).toHaveText(name);
       const heading = catalog.getByRole('heading', { name, exact: true });
       await expect
         .poll(async () => {
@@ -207,7 +202,7 @@ test.describe('прокрутка каталога', () => {
         { intervals: [100] }
       )
       .toBeLessThan(2);
-    await expect(catalog.locator('.tab_type_current')).toHaveText('Соусы');
+    await expect(activeTab).toHaveText('Соусы');
     await expect
       .poll(
         async () => {
@@ -217,7 +212,7 @@ test.describe('прокрутка каталога', () => {
         { intervals: [100] }
       )
       .toBe(0);
-    await expect(catalog.locator('.tab_type_current')).toHaveText('Булки');
+    await expect(activeTab).toHaveText('Булки');
     expect(api.orders).toHaveLength(0);
     await expect(rows(page)).toHaveCount(0);
   });

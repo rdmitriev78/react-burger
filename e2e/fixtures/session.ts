@@ -1,4 +1,4 @@
-import { baseURL } from './api';
+import { baseURL } from './api-addresses.ts';
 
 /** Исходное значение заголовка Authorization для запросов тестовой сессии. */
 export const accessToken = 'Bearer e2e-access';

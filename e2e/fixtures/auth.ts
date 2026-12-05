@@ -138,7 +138,7 @@ export const test = base.extend<{
       let currentAccess = accessToken;
       const network = await installApi(page, {
         catalog: ingredients,
-        recoveredImageUrl,
+        recoveredImageUrls: recoveredImageUrl ? [recoveredImageUrl] : undefined,
         http: async (route): Promise<boolean> => {
           const request = route.request();
           const url = request.url();

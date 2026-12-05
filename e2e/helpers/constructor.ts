@@ -62,10 +62,12 @@ export const add = async (page: Page, ingredient: TIngredient): Promise<void> =>
  * Открывает конструктор, перетаскивает булку, начинку и соус, затем проверяет доступность оформления.
  * @param page - Вкладка Playwright, в которой нужно собрать тестовый бургер.
  */
-export const assemble = async (page: Page): Promise<void> => {
+export const assemble = async (page: Page): Promise<Locator> => {
   await openConstructor(page);
   for (const ingredient of [bun, main, sauce]) await add(page, ingredient);
-  await expect(orderButton(page)).toBeEnabled();
+  const submit = orderButton(page);
+  await expect(submit).toBeEnabled();
+  return submit;
 };
 
 /**
@@ -142,15 +144,23 @@ export const expectOrderRequest = async (
 };
 
 /**
+ * Возвращает локатор диалога «Детали ингредиента».
+ * @param page - Страница конструктора или прямой ссылки на ингредиент.
+ */
+export const ingredientDetailsDialog = (page: Page): Locator =>
+  page.getByRole('dialog', { name: 'Детали ингредиента' });
+
+/**
  * Проверяет заголовок, загрузку изображения и пищевую ценность в открытом диалоге ингредиента.
  * @param page - Страница с открытым диалогом «Детали ингредиента».
  * @param ingredient - Ингредиент, с данными которого сверяется содержимое диалога.
+ * @param dialog - Локатор диалога деталей на этой странице.
  */
 export const expectDetails = async (
   page: Page,
-  ingredient: TIngredient
+  ingredient: TIngredient,
+  dialog = ingredientDetailsDialog(page)
 ): Promise<void> => {
-  const dialog = page.getByRole('dialog', { name: 'Детали ингредиента' });
   await expect(
     dialog.getByRole('heading', { name: ingredient.name, exact: true })
   ).toBeVisible();
@@ -179,41 +189,49 @@ export const expectDetails = async (
 /**
  * Нажимает кнопку «Закрыть окно» и ждёт исчезновения диалога.
  * @param page - Страница с открытым диалогом.
+ * @param dialogs - Локатор всех диалогов на этой странице.
  */
-export const closeDialog = async (page: Page): Promise<void> => {
+export const closeDialog = async (
+  page: Page,
+  dialogs = page.getByRole('dialog')
+): Promise<void> => {
   await page.getByRole('button', { name: 'Закрыть окно', exact: true }).click();
-  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(dialogs).toHaveCount(0);
 };
 
 /**
  * Проверяет пустой конструктор, нулевую цену, сброшенные счётчики и недоступность оформления.
  * @param page - Страница, на которой конструктор должен быть пустым.
+ * @param submit - Локатор кнопки оформления на этой странице.
  */
-export const expectEmpty = async (page: Page): Promise<void> => {
+export const expectEmpty = async (
+  page: Page,
+  submit = orderButton(page)
+): Promise<void> => {
   const zone = page.getByTestId('constructor-drop-zone');
   for (const text of ['Выберите булки', 'Выберите начинку', 'Перетащите сюда булку'])
     await expect(zone.getByText(text, { exact: true })).toBeVisible();
   await expect(rows(page)).toHaveCount(0);
   await expect(page.getByTestId('constructor-price')).toHaveText('0');
   for (const ingredient of [bun, main, sauce]) await expectCount(page, ingredient, 0);
-  await expect(orderButton(page)).toBeDisabled();
+  await expect(submit).toBeDisabled();
 };
 
 /**
  * Проверяет, что открытый диалог блокирует фон и прокрутку, а фокус при Tab и Shift+Tab остаётся внутри.
  * @param page - Страница с открытым диалогом.
+ * @param dialogs - Локатор всех диалогов на этой странице.
  */
-export const expectModalLock = async (page: Page): Promise<void> => {
+export const expectModalLock = async (
+  page: Page,
+  dialogs = page.getByRole('dialog')
+): Promise<void> => {
   await expect(page.locator('#root')).toHaveJSProperty('inert', true);
   await expect(page.locator('body')).toHaveCSS('overflow', 'hidden');
   for (const key of ['Tab', 'Shift+Tab', 'Tab']) {
     await page.keyboard.press(key);
     await expect
-      .poll(() =>
-        page
-          .getByRole('dialog')
-          .evaluate((dialog) => dialog.contains(document.activeElement))
-      )
+      .poll(() => dialogs.evaluate((dialog) => dialog.contains(document.activeElement)))
       .toBe(true);
   }
 };

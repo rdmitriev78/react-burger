@@ -1,13 +1,14 @@
 import { expect } from '@playwright/test';
 
+import { apiURL, baseURL } from './api-addresses';
+
 import type { TIngredient } from '../../src/types/ingredient';
 import type { Page, Request, Route, WebSocketRoute } from '@playwright/test';
 
-export const baseURL = 'http://127.0.0.1:5174';
-export const apiURL = 'https://new-stellarburgers.education-services.ru/api/';
+export { apiURL, baseURL };
 
-/** Данные ответа на удержанный запрос. `null` означает отмену запроса. */
-type TReply = { body: unknown; status: number } | null;
+/** Команда удержанному запросу. `null` означает отмену запроса. */
+type TReply = { body: unknown; status: number } | 'replay' | null;
 
 /** Запись о запросе, ответ на который тест может отложить. */
 export type TPending = {
@@ -21,14 +22,16 @@ export type TPending = {
 };
 
 type TOptions = {
-  /** Ингредиенты для успешного ответа на `GET /ingredients`. */
-  catalog: TIngredient[];
+  /** Ингредиенты программной подмены. Без каталога API и тестовые SVG обрабатывает сценарий. */
+  catalog?: TIngredient[];
   /** Сколько первых запросов каталога получат HTTP 500. По умолчанию 0. */
   catalogFailures?: number;
   /** Считать ошибкой переход главного фрейма на страницы авторизации и восстановления пароля. */
   forbidAuthPages?: boolean;
-  /** Точный URL изображения, для которого Firefox может отменить запрос и успешно повторить его. */
-  recoveredImageUrl?: string;
+  /** Точные URL, для которых отмена Firefox допустима при успешной загрузке в том же тесте. */
+  recoveredImageUrls?: readonly string[];
+  /** Оставляет перехваты до штатного закрытия страницы Playwright. */
+  keepRoutesUntilPageClose?: boolean;
   /** HTTP-обработчик сценария. `true` означает, что запрос обработан, `false` оставляет его общим правилам. */
   http: (route: Route) => Promise<boolean>;
   /** Обработчик внешнего WebSocket. `true` принимает подключение, `false` приводит к ошибке и закрытию. */
@@ -47,6 +50,8 @@ export type TNetwork = {
    * @param status - HTTP-статус. По умолчанию 200.
    */
   fulfill: (route: Route, body: unknown, status?: number) => Promise<void>;
+  /** Отмечает конкретный запрос, для которого сценарий ожидает ошибочный HTTP-статус. */
+  expectHttpFailure: (request: Request) => void;
   /**
    * Помечает отмену, которую тест ожидает от приложения.
    * @param request - Конкретный перехваченный запрос, который приложение должно отменить.
@@ -76,6 +81,8 @@ export type TNetwork = {
     body: unknown,
     status?: number
   ) => Promise<void>;
+  /** Передаёт удержанный запрос следующему обработчику и ждёт выхода удерживающего маршрута. */
+  replay: (entry: TPending) => Promise<void>;
   /**
    * Отменяет удержанный запрос и отмечает отмену как ожидаемую.
    * @param queue - Очередь, в которую `hold` складывает запросы.
@@ -105,10 +112,11 @@ export const installApi = async (page: Page, options: TOptions): Promise<TNetwor
   const expectedAborts = new Set<Request>();
   const catalogRequests: Request[] = [];
   const pending: TPending[] = [];
+  const recoverableImages = new Set(options.recoveredImageUrls);
   const completedImages: Request[] = [];
-  let cancelledImage: Request | undefined;
+  const cancelledImages = new Set<string>();
   const isRecoverableImage = (request: Request): boolean =>
-    request.url() === options.recoveredImageUrl &&
+    recoverableImages.has(request.url()) &&
     request.method() === 'GET' &&
     request.resourceType() === 'image';
   page.on('pageerror', (error) => errors.push(error.message));
@@ -122,10 +130,10 @@ export const installApi = async (page: Page, options: TOptions): Promise<TNetwor
       isRecoverableImage(request) &&
       request.failure()?.errorText === 'NS_BINDING_ABORTED'
     )
-      cancelledImage = request;
+      cancelledImages.add(request.url());
     else errors.push(`Unexpected request failure: ${request.method()} ${request.url()}`);
   });
-  if (options.recoveredImageUrl) {
+  if (recoverableImages.size) {
     page.on('requestfinished', (request) => {
       if (isRecoverableImage(request)) completedImages.push(request);
     });
@@ -159,6 +167,7 @@ export const installApi = async (page: Page, options: TOptions): Promise<TNetwor
     const request = route.request();
     const url = new URL(request.url());
     if (
+      options.catalog &&
       url.origin === baseURL &&
       url.pathname === '/test-ingredient.svg' &&
       request.method() === 'GET'
@@ -170,7 +179,11 @@ export const installApi = async (page: Page, options: TOptions): Promise<TNetwor
     } else if (url.hostname === 'ff.kis.v2.scr.kaspersky-labs.com') {
       // Наблюдавшийся в Firefox скрипт локального антивируса, без обращения к вендору.
       await route.fulfill({ contentType: 'application/javascript', body: '' });
-    } else if (url.href === `${apiURL}ingredients` && request.method() === 'GET') {
+    } else if (
+      options.catalog &&
+      url.href === `${apiURL}ingredients` &&
+      request.method() === 'GET'
+    ) {
       catalogRequests.push(request);
       const failed = catalogRequests.length <= (options.catalogFailures ?? 0);
       await fulfill(
@@ -191,6 +204,9 @@ export const installApi = async (page: Page, options: TOptions): Promise<TNetwor
     errors,
     catalogRequests,
     fulfill,
+    expectHttpFailure: (request): void => {
+      expectedHttpFailures.add(request);
+    },
     expectAbort: (request: Request): void => {
       expectedAborts.add(request);
     },
@@ -213,7 +229,8 @@ export const installApi = async (page: Page, options: TOptions): Promise<TNetwor
         // Очистка уже видит запрос, даже если его проверка ещё ждёт заголовки.
         if (beforeReply) await beforeReply();
         const response = await reply;
-        if (response) await fulfill(route, response.body, response.status);
+        if (response === 'replay') await route.fallback();
+        else if (response) await fulfill(route, response.body, response.status);
         else await route.abort('aborted');
       } finally {
         finish();
@@ -230,6 +247,11 @@ export const installApi = async (page: Page, options: TOptions): Promise<TNetwor
       queue[index].resolve({ body, status });
       await queue[index].finished;
     },
+    replay: async (entry): Promise<void> => {
+      entry.answered = true;
+      entry.resolve('replay');
+      await entry.finished;
+    },
     abort: async (queue: TPending[], index: number): Promise<void> => {
       await expect.poll(() => queue.length).toBeGreaterThan(index);
       const entry = queue[index];
@@ -241,18 +263,29 @@ export const installApi = async (page: Page, options: TOptions): Promise<TNetwor
     // Завершаем удержанные route перед снятием перехватов, чтобы teardown не завис.
     close: async (requireAnswered = false): Promise<void> => {
       for (const entry of pending) {
-        if (requireAnswered && !entry.answered)
+        const abortedByApp =
+          expectedAborts.has(entry.request) && entry.request.failure();
+        if (requireAnswered && !entry.answered && !abortedByApp)
           errors.push(`Unanswered request: ${entry.request.url()}`);
         entry.resolve(null);
       }
-      await page.unrouteAll({ behavior: 'wait' });
-      if (cancelledImage) {
-        // Firefox может отменить первый запрос изображения и загрузить его повторно.
+      if (options.keepRoutesUntilPageClose) {
+        await Promise.all(pending.map((entry) => entry.finished));
+      } else {
+        await page.unrouteAll({ behavior: 'wait' });
+      }
+      if (cancelledImages.size) {
+        // При навигации Firefox может отменить изображение, которое загружалось в другом документе.
         const responses = await Promise.all(
           completedImages.map((request) => request.response())
         );
-        if (!responses.some((response) => response?.ok()))
-          errors.push(`Unexpected request failure: GET ${cancelledImage.url()}`);
+        const successfulImages = new Set(
+          responses.flatMap((response) => (response?.ok() ? [response.url()] : []))
+        );
+        for (const url of cancelledImages) {
+          if (!successfulImages.has(url))
+            errors.push(`Unexpected request failure: GET ${url}`);
+        }
       }
       for (const message of consoleErrors) {
         // Упоминание URL в тексте ошибки приложения не делает её ожидаемой.

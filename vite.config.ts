@@ -3,7 +3,7 @@ import { checker } from 'vite-plugin-checker';
 import readableClassnames from 'vite-plugin-readable-classnames';
 import sassDts from 'vite-plugin-sass-dts';
 import tsconfigPaths from 'vite-tsconfig-paths';
-import { defineConfig } from 'vitest/config';
+import { coverageConfigDefaults, defineConfig } from 'vitest/config';
 
 // https://vitejs.dev/config/
 export default defineConfig({
@@ -30,6 +30,18 @@ export default defineConfig({
     globals: true,
     environment: 'jsdom',
     setupFiles: ['./vitest-setup.ts'],
+    coverage: {
+      include: ['src/**/*.{ts,tsx}'],
+      exclude: [
+        ...coverageConfigDefaults.exclude,
+        'src/test/**',
+        'src/**/*-test-utils.ts',
+        'src/types/**',
+        // Остальные *.types.ts содержат валидаторы ответов API.
+        'src/services/modal/modal-slice.types.ts',
+        'src/services/order/order-slice.types.ts',
+      ],
+    },
   },
   server: {
     open: !process.env.PLAYWRIGHT_TEST,
