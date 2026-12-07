@@ -9,7 +9,7 @@ import { bun } from './fixtures/burger';
 import { test as feedTest } from './fixtures/feed';
 import { test as profileTest } from './fixtures/profile';
 import { card } from './helpers/constructor';
-import { profileForm } from './helpers/profile';
+import { ProfileForm } from './page-objects/profile-form';
 
 import type { Locator, Page, Request, WebSocketRoute } from '@playwright/test';
 
@@ -143,7 +143,7 @@ profileTest(
     await expectConstructor(page);
     await headerLink(page, headerLinks.profile).click();
     await expect(page).toHaveURL('/profile');
-    await expect(profileForm(page)).toBeVisible();
+    await expect(new ProfileForm(page).root).toBeVisible();
     await expectActiveSection(page, 'profile');
     await clickLogo(page);
   }

@@ -71,7 +71,7 @@ Production preview проверяет локальную сборку; конф�
 | `burgerApi.util.upsertQueryData()` | Наполнение настоящего кеша без HTTP для проверки поиска, группировки и обновления каталога | [ingredients-selectors.spec.ts](src/services/ingredients/ingredients-selectors.spec.ts) |
 | MSW, управляемый Promise, `vi.useFakeTimers()` и `vi.spyOn()` | Отправка заказа через настоящий store: блокировка дублей, ошибки, повтор, отмена HTTP и очистка таймера | [order-thunks.spec.ts](src/services/order/order-thunks.spec.ts) |
 | Playwright `routeFromHAR()` | Воспроизведение HTTP-ответов из HAR в браузерных тестах | [constructor.spec.ts](e2e/constructor.spec.ts), [ingredient-modal.spec.ts](e2e/ingredient-modal.spec.ts), [order-submission.spec.ts](e2e/order-submission.spec.ts) |
-| Playwright Page Object Model (POM) | `IngredientModal` собирает локаторы и действия окна «Детали ингредиента» для повторного использования в тестах | [IngredientModal](e2e/page-objects/ingredient-modal.ts), [ingredient-modal.spec.ts](e2e/ingredient-modal.spec.ts) |
+| Playwright Page Object Model (POM) | Объекты окон деталей ингредиента и заказа, окна оформления и формы профиля объединяют локаторы, действия и повторяющиеся проверки | [IngredientModal](e2e/page-objects/ingredient-modal.ts), [ingredient-modal.spec.ts](e2e/ingredient-modal.spec.ts), [OrderInfoModal](e2e/page-objects/order-info-modal.ts), [feed.spec.ts](e2e/feed.spec.ts), [OrderSubmissionModal](e2e/page-objects/order-submission-modal.ts), [order-submission.spec.ts](e2e/order-submission.spec.ts), [ProfileForm](e2e/page-objects/profile-form.ts), [profile.spec.ts](e2e/profile.spec.ts) |
 
 ### Снимки DOM и пользовательские взаимодействия
 

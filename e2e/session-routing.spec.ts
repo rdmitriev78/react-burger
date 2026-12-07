@@ -4,7 +4,6 @@ import { main, sauce } from './fixtures/burger';
 import { accessToken, refreshToken, sessionState, user } from './fixtures/session';
 import {
   expectAlert,
-  expectProfile,
   expectRequest,
   expectSession,
   expectStorage,
@@ -18,6 +17,7 @@ import {
   orderButton,
   reloadPage,
 } from './helpers/constructor';
+import { ProfileForm } from './page-objects/profile-form';
 
 import type { Page } from '@playwright/test';
 
@@ -38,7 +38,7 @@ const expectConstructorReady = async (page: Page): Promise<void> => {
     .toBe(true);
 };
 const expectPrivateHidden = async (page: Page): Promise<void> => {
-  await expect(page.getByRole('form', { name: 'Профиль', exact: true })).toHaveCount(0);
+  await expect(new ProfileForm(page).root).toHaveCount(0);
   await expect(
     page.getByRole('region', { name: 'История заказов', exact: true })
   ).toHaveCount(0);
@@ -55,7 +55,7 @@ const expectDestination = async (page: Page, path: string): Promise<void> => {
       page.getByRole('region', { name: 'История заказов', exact: true })
     ).toBeVisible();
     await expect(page.getByRole('list', { name: 'Заказы пользователя' })).toBeVisible();
-  } else await expectProfile(page);
+  } else await new ProfileForm(page).expectConfirmed(user);
 };
 
 test.describe('возврат гостя', () => {
@@ -111,6 +111,7 @@ test.describe('история заменённых auth-маршрутов', () 
       page,
       auth,
     }) => {
+      const profileForm = new ProfileForm(page);
       await page.goto('/?before=auth');
       await expect(page.getByRole('heading', { name: 'Соберите бургер' })).toBeVisible();
       await expectConstructorReady(page);
@@ -131,7 +132,7 @@ test.describe('история заменённых auth-маршрутов', () 
       await expectConstructorReady(page);
       await page.goForward();
       await expect(page).toHaveURL(destination);
-      if (initial === profilePath) await expectProfile(page);
+      if (initial === profilePath) await profileForm.expectConfirmed(user);
       else await expectConstructorReady(page);
       expect(auth.requests(register ? 'register' : 'login')).toHaveLength(1);
     });
@@ -223,16 +224,17 @@ test.describe('подготовленная сессия', () => {
   });
 
   test('перезагрузка повторно подтверждает сохранённую пару', async ({ page, auth }) => {
+    const profileForm = new ProfileForm(page);
     await page.goto('/profile');
     await auth.reply('user', 0, { success: true, user }, { confirmSession: true });
-    await expectProfile(page);
+    await profileForm.expectConfirmed(user);
     await reloadPage(page);
     await expect(page.getByText('Проверяем сессию…', { exact: true })).toBeVisible();
     await expectPrivateHidden(page);
     await expect(page).toHaveURL('/profile');
     await expectSession(page);
     await auth.reply('user', 1, { success: true, user }, { confirmSession: true });
-    await expectProfile(page);
+    await profileForm.expectConfirmed(user);
     expect(auth.requests('user')).toHaveLength(2);
     for (const request of auth.requests('user'))
       expect(request.headers().authorization).toBe(accessToken);
@@ -243,6 +245,7 @@ test.describe('подготовленная сессия', () => {
       page,
       auth,
     }) => {
+      const profileForm = new ProfileForm(page);
       await page.goto('/profile');
       await auth.reply('user', 0, { success: false }, { status });
       await auth.reply(
@@ -253,7 +256,7 @@ test.describe('подготовленная сессия', () => {
       );
       expectRequest(auth.requests('token')[0], { token: refreshToken });
       await auth.reply('user', 1, { success: true, user }, { confirmSession: true });
-      await expectProfile(page);
+      await profileForm.expectConfirmed(user);
       await expectStorage(page, renewedTokens);
       expect(auth.requests('user')).toHaveLength(2);
       expect(auth.requests('user')[0].headers().authorization).toBe(accessToken);
@@ -305,6 +308,7 @@ test.describe('подготовленная сессия', () => {
     page,
     auth,
   }) => {
+    const profileForm = new ProfileForm(page);
     await page.goto(profilePath);
     await auth.reply('user', 0, { success: false }, { status: 401 });
     await auth.reply('token', 0, { success: false }, { status: 500 });
@@ -325,7 +329,7 @@ test.describe('подготовленная сессия', () => {
       { confirmSession: true }
     );
     await auth.reply('user', 2, { success: true, user }, { confirmSession: true });
-    await expectProfile(page);
+    await profileForm.expectConfirmed(user);
     await expectStorage(page, renewedTokens);
     expect(auth.requests('user')).toHaveLength(3);
     expect(auth.requests('token')).toHaveLength(2);
@@ -341,9 +345,10 @@ test.describe('подготовленная сессия', () => {
     page,
     auth,
   }) => {
+    const profileForm = new ProfileForm(page);
     await page.goto('/profile');
     await auth.reply('user', 0, { success: true, user }, { confirmSession: true });
-    await expectProfile(page);
+    await profileForm.expectConfirmed(user);
     const logout = page.getByRole('button', { name: 'Выход', exact: true });
     // Клавиатурный фокус задаётся настоящими Tab от поля профиля до кнопки меню.
     await page.getByLabel('Пароль', { exact: true }).click();
@@ -362,7 +367,7 @@ test.describe('подготовленная сессия', () => {
     await expect(alert).not.toHaveAttribute('tabindex');
     await expect(alert).not.toBeFocused();
     await expectSession(page);
-    await expectProfile(page);
+    await profileForm.expectConfirmed(user);
     await expect(page).toHaveURL('/profile');
     await logout.dblclick();
     await expect(page.getByRole('button', { name: 'Выходим…' })).toBeDisabled();

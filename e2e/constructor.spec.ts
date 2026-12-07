@@ -11,7 +11,6 @@ import {
   add,
   assemble,
   card,
-  closeDialog,
   expectComposition,
   expectCount,
   expectEmpty,
@@ -22,6 +21,7 @@ import {
   rows,
 } from './helpers/constructor';
 import { IngredientModal } from './page-objects/ingredient-modal';
+import { OrderSubmissionModal } from './page-objects/order-submission-modal';
 
 test('открывает конструктор и показывает заголовок', async ({ page }) => {
   await openConstructor(page);
@@ -34,9 +34,9 @@ test('от деталей и перетаскивания до результа�
   page,
   api,
 }) => {
+  const orderSubmission = new OrderSubmissionModal(page);
   await openConstructor(page);
   const ingredientModal = new IngredientModal(page);
-  const dialogs = page.getByRole('dialog');
   await card(page, main).click();
   await ingredientModal.expectDetails(main);
   await ingredientModal.closeByButton();
@@ -44,19 +44,14 @@ test('от деталей и перетаскивания до результа�
   await expectComposition(page, [main, sauce], 370);
   const submit = orderButton(page);
   await submit.click();
-  await expect(
-    page.getByRole('dialog', { name: 'Оформление заказа', exact: true })
-  ).toBeVisible();
+  await expect(orderSubmission.pending).toBeVisible();
   await expect.poll(() => api.orders.length).toBe(1);
   await expectOrderRequest(api.orders[0], [main, sauce]);
   expect(api.users.length).toBeGreaterThan(0);
   await api.respond(0);
-  const success = page.getByRole('dialog', { name: 'Заказ оформлен', exact: true });
-  await expect(
-    success.getByText(String(orderResponse.order.number), { exact: true })
-  ).toBeVisible();
-  await expect(success.getByText(orderResponse.name, { exact: true })).toBeVisible();
-  await closeDialog(page, dialogs);
+  await orderSubmission.expectOrderNumber(orderResponse.order.number);
+  await orderSubmission.expectOrderName(orderResponse.name);
+  await orderSubmission.closeByButton();
   await expect(page).toHaveURL('/');
   await expectEmpty(page, submit);
   expect(api.orders).toHaveLength(1);
@@ -98,6 +93,7 @@ test('удаление выбранного повторного экземпл�
 });
 
 test('перестановка мышью меняет отправляемый порядок', async ({ page, api }) => {
+  const orderSubmission = new OrderSubmissionModal(page);
   const submit = await assemble(page);
   const targetRow = handle(page, sauce).locator('..');
   const bounds = await targetRow.boundingBox();
@@ -107,18 +103,18 @@ test('перестановка мышью меняет отправляемый 
     targetPosition: { x: 40, y: bounds!.height - 8 },
   });
   await expectComposition(page, [sauce, main], 370);
-  const dialogs = page.getByRole('dialog');
-  await expect(dialogs).toHaveCount(0);
+  await expect(orderSubmission.dialogs).toHaveCount(0);
   await submit.click();
   await expect.poll(() => api.orders.length).toBe(1);
   await expectOrderRequest(api.orders[0], [sauce, main]);
   await api.respond(0);
-  await closeDialog(page, dialogs);
+  await orderSubmission.closeByButton();
   expect(api.orders).toHaveLength(1);
 });
 
 for (const [index, finish] of ['Enter', 'Space', 'Escape', 'Tab'].entries()) {
   test(`клавиатурная перестановка с завершением ${finish}`, async ({ page, api }) => {
+    const orderSubmission = new OrderSubmissionModal(page);
     const submit = await assemble(page);
     const moving = handle(page, main);
     await moving.focus();
@@ -143,7 +139,7 @@ for (const [index, finish] of ['Enter', 'Space', 'Escape', 'Tab'].entries()) {
     await expect.poll(() => api.orders.length).toBe(1);
     await expectOrderRequest(api.orders[0], [sauce, main]);
     await api.respond(0);
-    await closeDialog(page);
+    await orderSubmission.closeByButton();
   });
 }
 

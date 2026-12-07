@@ -10,13 +10,9 @@ import {
 import { apiURL } from './fixtures/api';
 import { ingredients } from './fixtures/burger';
 import { expect, test } from './fixtures/feed';
-import {
-  closeDialog,
-  expectModalLock,
-  expectUnlocked,
-  reloadPage,
-} from './helpers/constructor';
+import { expectModalLock, expectUnlocked, reloadPage } from './helpers/constructor';
 import { observeWebSocketConnections } from './helpers/order-stream';
+import { OrderInfoModal } from './page-objects/order-info-modal';
 
 import type { Locator, Page } from '@playwright/test';
 
@@ -41,13 +37,6 @@ const card = (page: Page, order: TCardOrder): Locator =>
   });
 const feedLink = (page: Page): Locator =>
   page.getByRole('link', { name: 'Лента заказов', exact: true });
-const dialog = (page: Page): Locator => page.getByRole('dialog');
-const closeButton = (page: Page): Locator =>
-  dialog(page).getByRole('button', { name: 'Закрыть окно', exact: true });
-const composition = (page: Page): Locator =>
-  dialog(page).getByRole('list', { name: 'Состав заказа', exact: true });
-const detailsLoading = (page: Page): Locator =>
-  dialog(page).getByText('Загружаем заказ…', { exact: true });
 const orderUrl = (id: string): string => `/feed/${id}`;
 
 const emptySnapshot = { ...publicSnapshot, orders: [] };
@@ -282,17 +271,12 @@ for (const mode of ['автоматический', 'ручной'] as const) {
   });
 }
 
-const expectReadyOrder = async (page: Page, order: TCardOrder): Promise<void> => {
-  await expect(dialog(page)).toHaveCount(1);
-  await expect(dialog(page)).toHaveAccessibleName('Информация о заказе');
-  await expect(
-    dialog(page).getByRole('heading', { name: order.name, exact: true })
-  ).toBeVisible();
-};
-
-const expectClosedOrder = async (page: Page): Promise<void> => {
+const expectClosedOrder = async (
+  page: Page,
+  orderInfo: OrderInfoModal
+): Promise<void> => {
   await expect(page).toHaveURL('/feed');
-  await expect(dialog(page)).toHaveCount(0);
+  await expect(orderInfo.dialogs).toHaveCount(0);
   await expectUnlocked(page);
 };
 
@@ -318,6 +302,7 @@ for (const method of ['крестиком', 'кликом по подложке'
     page,
     feed,
   }) => {
+    const orderInfo = new OrderInfoModal(page);
     await page.clock.setFixedTime(clockStart);
     await page.goto('/feed');
     const socket = await feed.connection(0);
@@ -335,7 +320,7 @@ for (const method of ['крестиком', 'кликом по подложке'
 
     await source.click();
     await expect(page).toHaveURL(orderUrl(repeatedOrder._id));
-    await expectReadyOrder(page, repeatedOrder);
+    await orderInfo.expectReady(repeatedOrder.name);
     expect(
       await page.evaluate(
         (sourceDocument) => sourceDocument === document,
@@ -343,15 +328,15 @@ for (const method of ['крестиком', 'кликом по подложке'
       )
     ).toBe(true);
     await expect(
-      dialog(page).getByRole('heading', { name: '#034530', exact: true })
+      orderInfo.dialogs.getByRole('heading', { name: '#034530', exact: true })
     ).toBeVisible();
-    await expect(dialog(page).getByText('Выполнен', { exact: true })).toBeVisible();
+    await expect(orderInfo.dialogs.getByText('Выполнен', { exact: true })).toBeVisible();
     await expect(
-      dialog(page).getByText('Сегодня, 10:00', { exact: true })
+      orderInfo.dialogs.getByText('Сегодня, 10:00', { exact: true })
     ).toBeVisible();
-    await expect(dialog(page).getByText('250', { exact: true })).toBeVisible();
+    await expect(orderInfo.dialogs.getByText('250', { exact: true })).toBeVisible();
     await expect(page.locator('#root')).toHaveJSProperty('inert', true);
-    const rows = composition(page).getByRole('listitem');
+    const rows = orderInfo.composition.getByRole('listitem');
     await expect(rows).toHaveCount(3);
     const expectedRows = [
       [0, '2 x 20'],
@@ -366,13 +351,13 @@ for (const method of ['крестиком', 'кликом по подложке'
       await expect(row.locator('img')).toHaveAttribute('src', ingredient.image_mobile);
     }
 
-    await dialog(page)
+    await orderInfo.dialogs
       .getByRole('heading', { name: repeatedOrder.name, exact: true })
       .click();
-    await expect(dialog(page)).toBeVisible();
-    if (method === 'крестиком') await closeDialog(page);
-    else await page.getByTestId('modal-overlay').click({ position: { x: 8, y: 8 } });
-    await expectClosedOrder(page);
+    await expect(orderInfo.dialogs).toBeVisible();
+    if (method === 'крестиком') await orderInfo.closeByButton();
+    else await orderInfo.closeByOverlay();
+    await expectClosedOrder(page, orderInfo);
     await expect
       .poll(() => list.evaluate((element) => element.scrollTop))
       .toBe(scrollBefore);
@@ -395,6 +380,7 @@ test('Enter открывает детали, Tab цикличен, Escape воз
   page,
   feed,
 }) => {
+  const orderInfo = new OrderInfoModal(page);
   await page.goto('/feed');
   (await feed.connection(0)).send(JSON.stringify(publicSnapshot));
   const source = card(page, createdOrder);
@@ -414,15 +400,15 @@ test('Enter открывает детали, Tab цикличен, Escape воз
   await page.keyboard.press('Enter');
 
   await expect(page).toHaveURL(orderUrl(createdOrder._id));
-  await expectReadyOrder(page, createdOrder);
-  await expect(closeButton(page)).toBeFocused();
+  await orderInfo.expectReady(createdOrder.name);
+  await expect(orderInfo.closeButton).toBeFocused();
   await page.keyboard.press('Shift+Tab');
-  await expect(composition(page)).toBeFocused();
+  await expect(orderInfo.composition).toBeFocused();
   await page.keyboard.press('Tab');
-  await expect(closeButton(page)).toBeFocused();
+  await expect(orderInfo.closeButton).toBeFocused();
   await expectModalLock(page);
-  await page.keyboard.press('Escape');
-  await expectClosedOrder(page);
+  await orderInfo.closeByEscape();
+  await expectClosedOrder(page, orderInfo);
   await expect(source).toBeFocused();
   expect(feed.connections).toHaveLength(1);
 });
@@ -431,20 +417,21 @@ test('прямая ссылка ждёт снимок, сохраняет рег
   page,
   feed,
 }) => {
+  const orderInfo = new OrderInfoModal(page);
   const url = orderUrl(mixedCaseId);
   await page.goto(url);
   const socket = await feed.connection(0);
-  await expect(detailsLoading(page)).toBeVisible();
-  await expect(closeButton(page)).toBeEnabled();
-  await expect(closeButton(page)).toBeFocused();
+  await expect(orderInfo.loading).toBeVisible();
+  await expect(orderInfo.closeButton).toBeEnabled();
+  await expect(orderInfo.closeButton).toBeFocused();
 
   socket.send(
     JSON.stringify({ ...publicSnapshot, orders: [createdOrder, letteredOrder] })
   );
-  await expectReadyOrder(page, letteredOrder);
+  await orderInfo.expectReady(letteredOrder.name);
   await expect(page).toHaveURL(url);
-  await closeDialog(page);
-  await expectClosedOrder(page);
+  await orderInfo.closeByButton();
+  await expectClosedOrder(page, orderInfo);
   await expect(feedLink(page)).toBeFocused();
   expect(feed.connections).toHaveLength(1);
 });
@@ -453,63 +440,65 @@ test.describe('история браузера', () => {
   test.use({ snapshotOnConnect: true });
 
   test('перезагрузка после клика, закрытие, Назад и Вперёд', async ({ page }) => {
+    const orderInfo = new OrderInfoModal(page);
     // Отличимый предшественник ловит дубликат /feed, скрытый первым возвратом.
     const previousUrl = '/feed?before=card';
     const feedImages = orders(page).locator('img');
     await page.goto(previousUrl);
     await expectImagesLoaded(feedImages);
     await feedLink(page).click();
-    await expectClosedOrder(page);
+    await expectClosedOrder(page, orderInfo);
     await card(page, repeatedOrder).click();
     await expect(page).toHaveURL(orderUrl(repeatedOrder._id));
-    await expectReadyOrder(page, repeatedOrder);
+    await orderInfo.expectReady(repeatedOrder.name);
     await expectImagesLoaded(page.locator('img[alt]').filter({ visible: true }));
     await reloadPage(page);
     await expect(page).toHaveURL(orderUrl(repeatedOrder._id));
-    await expectReadyOrder(page, repeatedOrder);
+    await orderInfo.expectReady(repeatedOrder.name);
 
-    await closeDialog(page);
-    await expectClosedOrder(page);
+    await orderInfo.closeByButton();
+    await expectClosedOrder(page, orderInfo);
     await expect(card(page, repeatedOrder)).toBeVisible();
     await page.goForward();
     await expect(page).toHaveURL(orderUrl(repeatedOrder._id));
-    await expectReadyOrder(page, repeatedOrder);
-    await expectImagesLoaded(composition(page).locator('img'));
+    await orderInfo.expectReady(repeatedOrder.name);
+    await expectImagesLoaded(orderInfo.composition.locator('img'));
     await page.goBack();
-    await expectClosedOrder(page);
+    await expectClosedOrder(page, orderInfo);
     await expectImagesLoaded(feedImages);
     await page.goBack();
     await expect(page).toHaveURL(previousUrl);
-    await expect(dialog(page)).toHaveCount(0);
+    await expect(orderInfo.dialogs).toHaveCount(0);
     await expectImagesLoaded(feedImages);
     await page.goForward();
-    await expectClosedOrder(page);
+    await expectClosedOrder(page, orderInfo);
     await expectImagesLoaded(feedImages);
     await page.goForward();
     await expect(page).toHaveURL(orderUrl(repeatedOrder._id));
-    await expectReadyOrder(page, repeatedOrder);
+    await orderInfo.expectReady(repeatedOrder.name);
   });
 
   test('перезагрузка прямой ссылки и замена записи при закрытии', async ({ page }) => {
+    const orderInfo = new OrderInfoModal(page);
     const previousUrl = '/feed?before=direct';
     await page.goto(previousUrl);
     await expectImagesLoaded(orders(page).locator('img'));
     await page.goto(orderUrl(repeatedOrder._id));
-    await expectReadyOrder(page, repeatedOrder);
+    await orderInfo.expectReady(repeatedOrder.name);
     await expectImagesLoaded(page.locator('img[alt]').filter({ visible: true }));
     await reloadPage(page);
     await expect(page).toHaveURL(orderUrl(repeatedOrder._id));
-    await expectReadyOrder(page, repeatedOrder);
+    await orderInfo.expectReady(repeatedOrder.name);
 
-    await closeDialog(page);
-    await expectClosedOrder(page);
+    await orderInfo.closeByButton();
+    await expectClosedOrder(page, orderInfo);
     await expect(feedLink(page)).toBeFocused();
     await page.goBack();
     await expect(page).toHaveURL(previousUrl);
     await expect(card(page, repeatedOrder)).toBeVisible();
-    await expect(dialog(page)).toHaveCount(0);
+    await expect(orderInfo.dialogs).toHaveCount(0);
     await page.goForward();
-    await expectClosedOrder(page);
+    await expectClosedOrder(page, orderInfo);
     await expect(card(page, repeatedOrder)).toBeVisible();
   });
 });
@@ -518,16 +507,17 @@ test('снимок обновляет открытый заказ, сохран�
   page,
   feed,
 }) => {
+  const orderInfo = new OrderInfoModal(page);
   await page.goto('/feed');
   const first = await feed.connection(0);
   first.send(JSON.stringify(publicSnapshot));
   await card(page, repeatedOrder).click();
-  await expectReadyOrder(page, repeatedOrder);
-  await expect(dialog(page).getByText('Выполнен', { exact: true })).toBeVisible();
+  await orderInfo.expectReady(repeatedOrder.name);
+  await expect(orderInfo.dialogs.getByText('Выполнен', { exact: true })).toBeVisible();
   await page.keyboard.press('Shift+Tab');
-  await expect(composition(page)).toBeFocused();
-  const originalDialog = await dialog(page).evaluateHandle((element) => element);
-  const originalComposition = await composition(page).evaluateHandle(
+  await expect(orderInfo.composition).toBeFocused();
+  const originalDialog = await orderInfo.dialogs.evaluateHandle((element) => element);
+  const originalComposition = await orderInfo.composition.evaluateHandle(
     (element) => element
   );
 
@@ -537,21 +527,21 @@ test('снимок обновляет открытый заказ, сохран�
       orders: [{ ...repeatedOrder, status: 'pending' }],
     })
   );
-  await expect(dialog(page).getByText('Готовится', { exact: true })).toBeVisible();
-  await expect(dialog(page).getByText('Выполнен', { exact: true })).toHaveCount(0);
+  await expect(orderInfo.dialogs.getByText('Готовится', { exact: true })).toBeVisible();
+  await expect(orderInfo.dialogs.getByText('Выполнен', { exact: true })).toHaveCount(0);
   expect(
-    await dialog(page).evaluate(
+    await orderInfo.dialogs.evaluate(
       (element, original) => element === original,
       originalDialog
     )
   ).toBe(true);
   expect(
-    await composition(page).evaluate(
+    await orderInfo.composition.evaluate(
       (element, original) => element === original,
       originalComposition
     )
   ).toBe(true);
-  await expect(composition(page)).toBeFocused();
+  await expect(orderInfo.composition).toBeFocused();
   await expect(page).toHaveURL(orderUrl(repeatedOrder._id));
   expect(feed.connections).toHaveLength(1);
   await originalDialog.dispose();
@@ -562,10 +552,11 @@ test('отсутствующий в снимке заказ загружаетс
   page,
   feed,
 }) => {
+  const orderInfo = new OrderInfoModal(page);
   const url = orderUrl(mixedCaseId);
   await page.goto(url);
   const socket = await feed.connection(0);
-  await expect(detailsLoading(page)).toBeVisible();
+  await expect(orderInfo.loading).toBeVisible();
   expect(feed.detailRequests).toHaveLength(0);
 
   // Отсутствие заказа в первом снимке запускает GET с нормализованным _id из адреса.
@@ -575,56 +566,55 @@ test('отсутствующий в снимке заказ загружаетс
   expect(request.method()).toBe('GET');
   expect(request.url()).toBe(`${apiURL}orders/${letteredOrder._id}`);
   expect(await request.headerValue('authorization')).toBeNull();
-  await expect(detailsLoading(page)).toBeVisible();
-  await expect(closeButton(page)).toBeEnabled();
+  await expect(orderInfo.loading).toBeVisible();
+  await expect(orderInfo.closeButton).toBeEnabled();
 
   await feed.respond(0, {
     success: true,
     order: { ...letteredOrder, _id: letteredOrder._id.toUpperCase() },
   });
-  await expectReadyOrder(page, letteredOrder);
-  await expect(dialog(page).getByText('Выполнен', { exact: true })).toBeVisible();
+  await orderInfo.expectReady(letteredOrder.name);
+  await expect(orderInfo.dialogs.getByText('Выполнен', { exact: true })).toBeVisible();
   await expect(
-    composition(page).getByText(ingredients[2].name, { exact: true })
+    orderInfo.composition.getByText(ingredients[2].name, { exact: true })
   ).toBeVisible();
-  await expect(composition(page).getByText('2 x 90', { exact: true })).toBeVisible();
-  await expect(dialog(page).getByText('250', { exact: true })).toBeVisible();
+  await expect(orderInfo.composition.getByText('2 x 90', { exact: true })).toBeVisible();
+  await expect(orderInfo.dialogs.getByText('250', { exact: true })).toBeVisible();
   await expect(page).toHaveURL(url);
 
   socket.send(JSON.stringify({ ...snapshotWithoutRequestedOrder, totalToday: 141 }));
   // Фон диалога inert, поэтому читаем статистику из DOM.
   const backgroundStats = page.locator('main [aria-label="Статистика заказов"]');
   await expect(backgroundStats.getByText('141', { exact: true })).toBeVisible();
-  await expectReadyOrder(page, letteredOrder);
+  await orderInfo.expectReady(letteredOrder.name);
   expect(feed.detailRequests).toHaveLength(1);
-  await closeDialog(page);
-  await expectClosedOrder(page);
+  await orderInfo.closeByButton();
+  await expectClosedOrder(page, orderInfo);
   await expectCards(page, snapshotWithoutRequestedOrder.orders);
   await expect(feedLink(page)).toBeFocused();
   expect(feed.connections).toHaveLength(1);
 });
 
-const expectNotFound = async (page: Page): Promise<void> => {
-  await expect(dialog(page)).toHaveAccessibleName('Заказ не найден');
-  await expect(dialog(page).getByRole('alert')).toHaveText(
+const expectNotFound = async (orderInfo: OrderInfoModal): Promise<void> => {
+  await expect(orderInfo.dialogs).toHaveAccessibleName('Заказ не найден');
+  await expect(orderInfo.dialogs.getByRole('alert')).toHaveText(
     'Проверьте ссылку или выберите другой заказ.'
   );
-  await expect(
-    dialog(page).getByRole('button', { name: 'Повторить', exact: true })
-  ).toHaveCount(0);
-  await expect(closeButton(page)).toBeEnabled();
+  await expect(orderInfo.retry).toHaveCount(0);
+  await expect(orderInfo.closeButton).toBeEnabled();
 };
 
 test('неверный формат ID показывает отсутствие заказа без запроса', async ({
   page,
   feed,
 }) => {
+  const orderInfo = new OrderInfoModal(page);
   await page.goto(orderUrl('unknown-order'));
   const socket = await feed.connection(0);
-  await expectNotFound(page);
+  await expectNotFound(orderInfo);
   socket.send(JSON.stringify(publicSnapshot));
-  await dialog(page).getByRole('button', { name: 'Закрыть', exact: true }).click();
-  await expectClosedOrder(page);
+  await orderInfo.errorCloseButton.click();
+  await expectClosedOrder(page, orderInfo);
   await expectCards(page, publicSnapshot.orders);
   expect(feed.detailRequests).toHaveLength(0);
 });
@@ -633,23 +623,24 @@ test('HTTP 404 показывает подтверждённое отсутст�
   page,
   feed,
 }) => {
+  const orderInfo = new OrderInfoModal(page);
   await page.goto(orderUrl(letteredOrder._id));
   const socket = await feed.connection(0);
-  await expect(detailsLoading(page)).toBeVisible();
+  await expect(orderInfo.loading).toBeVisible();
   feed.allowDetails(letteredOrder._id);
   socket.send(JSON.stringify(snapshotWithoutRequestedOrder));
   await feed.respond(0, { success: false }, 404);
-  await expectNotFound(page);
-  await closeDialog(page);
-  await expectClosedOrder(page);
+  await expectNotFound(orderInfo);
+  await orderInfo.closeByButton();
+  await expectClosedOrder(page, orderInfo);
   await expectCards(page, snapshotWithoutRequestedOrder.orders);
   expect(feed.detailRequests).toHaveLength(1);
 });
 
-const expectFocusInDialog = async (page: Page): Promise<void> => {
+const expectFocusInDialog = async (orderInfo: OrderInfoModal): Promise<void> => {
   await expect
     .poll(() =>
-      dialog(page).evaluate((element) => element.contains(document.activeElement))
+      orderInfo.dialogs.evaluate((element) => element.contains(document.activeElement))
     )
     .toBe(true);
 };
@@ -664,9 +655,10 @@ for (const [failure, retryStatus] of [
     page,
     feed,
   }) => {
+    const orderInfo = new OrderInfoModal(page);
     await page.goto(orderUrl(letteredOrder._id));
     const socket = await feed.connection(0);
-    await expect(detailsLoading(page)).toBeVisible();
+    await expect(orderInfo.loading).toBeVisible();
     feed.allowDetails(letteredOrder._id);
     socket.send(JSON.stringify(snapshotWithoutRequestedOrder));
     if (failure === 'сбой сети') await feed.abort(0);
@@ -674,16 +666,16 @@ for (const [failure, retryStatus] of [
       await feed.respond(0, { success: true, order: longOrder });
     else await feed.respond(0, { success: false }, 503);
 
-    await expect(dialog(page)).toHaveAccessibleName('Не удалось загрузить заказ');
-    await expect(dialog(page).getByRole('alert')).toHaveText(
+    await expect(orderInfo.dialogs).toHaveAccessibleName('Не удалось загрузить заказ');
+    await expect(orderInfo.dialogs.getByRole('alert')).toHaveText(
       'Повторите попытку загрузки.'
     );
     await expect(
-      dialog(page).getByRole('heading', { name: longOrder.name, exact: true })
+      orderInfo.dialogs.getByRole('heading', { name: longOrder.name, exact: true })
     ).toHaveCount(0);
-    await expect(closeButton(page)).toBeFocused();
-    const originalDialog = await dialog(page).evaluateHandle((element) => element);
-    const retry = dialog(page).getByRole('button', { name: 'Повторить', exact: true });
+    await expect(orderInfo.closeButton).toBeFocused();
+    const originalDialog = await orderInfo.dialogs.evaluateHandle((element) => element);
+    const retry = orderInfo.retry;
     await page.keyboard.press('Tab');
     await expect(retry).toBeFocused();
     expect(feed.detailRequests).toHaveLength(1);
@@ -693,10 +685,10 @@ for (const [failure, retryStatus] of [
     await page.keyboard.press('Enter');
     const request = await feed.detailRequest(1);
     expect(request.url()).toBe(feed.detailRequests[0].url());
-    await expect(detailsLoading(page)).toBeVisible();
-    await expectFocusInDialog(page);
+    await expect(orderInfo.loading).toBeVisible();
+    await expectFocusInDialog(orderInfo);
     expect(
-      await dialog(page).evaluate(
+      await orderInfo.dialogs.evaluate(
         (element, original) => element === original,
         originalDialog
       )
@@ -704,22 +696,22 @@ for (const [failure, retryStatus] of [
 
     if (retryStatus === 404) {
       await feed.respond(1, { success: false }, 404);
-      await expectNotFound(page);
+      await expectNotFound(orderInfo);
     } else {
       await feed.respond(1, { success: true, order: letteredOrder });
-      await expectReadyOrder(page, letteredOrder);
+      await orderInfo.expectReady(letteredOrder.name);
     }
-    await expectFocusInDialog(page);
+    await expectFocusInDialog(orderInfo);
     expect(
-      await dialog(page).evaluate(
+      await orderInfo.dialogs.evaluate(
         (element, original) => element === original,
         originalDialog
       )
     ).toBe(true);
     await originalDialog.dispose();
     await expectModalLock(page);
-    await page.keyboard.press('Escape');
-    await expectClosedOrder(page);
+    await orderInfo.closeByEscape();
+    await expectClosedOrder(page, orderInfo);
     await expect(feedLink(page)).toBeFocused();
     expect(feed.detailRequests).toHaveLength(2);
     expect(feed.connections).toHaveLength(1);
@@ -730,24 +722,25 @@ test('Escape отменяет удержанный GET и оставляет л�
   page,
   feed,
 }) => {
+  const orderInfo = new OrderInfoModal(page);
   await page.goto(orderUrl(letteredOrder._id));
   const socket = await feed.connection(0);
-  await expect(detailsLoading(page)).toBeVisible();
+  await expect(orderInfo.loading).toBeVisible();
   feed.allowDetails(letteredOrder._id);
   socket.send(JSON.stringify(snapshotWithoutRequestedOrder));
   const request = await feed.detailRequest(0);
-  await expect(detailsLoading(page)).toBeVisible();
+  await expect(orderInfo.loading).toBeVisible();
   expect(request.failure()).toBeNull();
   feed.expectAbort(request);
   const canceled = page.waitForEvent('requestfailed', {
     predicate: (failed) => failed === request,
   });
-  await page.keyboard.press('Escape');
+  await orderInfo.closeByEscape();
   await canceled;
   expect(request.failure()).not.toBeNull();
   // Снимаем удержание только после наблюдаемой отмены со стороны приложения.
   await feed.abort(0);
-  await expectClosedOrder(page);
+  await expectClosedOrder(page, orderInfo);
   await expectCards(page, snapshotWithoutRequestedOrder.orders);
   await expect(feedLink(page)).toBeFocused();
   expect(feed.detailRequests).toHaveLength(1);

@@ -6,7 +6,6 @@ import {
   recoveryEmail,
   submittedUser,
 } from '../fixtures/auth';
-import { user } from '../fixtures/session';
 
 import type { Locator, Page, Request } from '@playwright/test';
 
@@ -56,18 +55,6 @@ export const expectSession = async (page: Page): Promise<void> =>
     accessToken: authResponse.accessToken,
     refreshToken: authResponse.refreshToken,
   });
-
-/**
- * Проверяет имя, логин и пустое поле пароля в форме профиля.
- * @param page - Страница с открытым профилем.
- * @param expected - Ожидаемые имя и e-mail. По умолчанию используются данные тестового `user`.
- */
-export const expectProfile = async (page: Page, expected = user): Promise<void> => {
-  const form = page.getByRole('form', { name: 'Профиль', exact: true });
-  await expect(form.getByLabel('Имя', { exact: true })).toHaveValue(expected.name);
-  await expect(form.getByLabel('Логин', { exact: true })).toHaveValue(expected.email);
-  await expect(form.getByLabel('Пароль', { exact: true })).toHaveValue('');
-};
 
 /**
  * Сверяет JSON-тело HTTP-запроса и заголовок `Authorization`.

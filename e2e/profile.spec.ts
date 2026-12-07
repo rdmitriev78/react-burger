@@ -2,38 +2,26 @@ import { apiURL } from './fixtures/api';
 import { credentials, submittedUser } from './fixtures/auth';
 import { confirmedUser, expect, profileResponse, test } from './fixtures/profile';
 import { accessToken, user } from './fixtures/session';
-import { expectProfile, expectRequest, expectSession } from './helpers/auth';
-import {
-  changeProfileField,
-  editProfileField,
-  expectProfileDraft,
-  expectProfileError,
-  expectProfileView,
-  fillProfile,
-  leaveProfile,
-  profileCancel,
-  profileField,
-  profileForm,
-  profileLabels,
-  profilePencil,
-  profileSave,
-  returnToProfile,
-} from './helpers/profile';
+import { expectRequest, expectSession } from './helpers/auth';
+import { leaveProfile, returnToProfile } from './helpers/profile';
+import { ProfileForm, profileLabels } from './page-objects/profile-form';
 
-import type { TProfileLabel } from './helpers/profile';
+import type { TProfileLabel } from './page-objects/profile-form';
 
 const draft = { ...submittedUser, password: credentials.password };
 
 test.beforeEach(async ({ page }) => {
+  const profileForm = new ProfileForm(page);
   await page.goto('/profile');
-  await expectProfileView(page);
+  await profileForm.expectView(user);
 });
 
 test('показывает подтверждённые данные профиля и пустой пароль', async ({
   page,
   profile,
 }) => {
-  await expectProfileView(page);
+  const profileForm = new ProfileForm(page);
+  await profileForm.expectView(user);
   await expectSession(page);
   expect(profile.users).toHaveLength(1);
   expect(profile.patches).toHaveLength(0);
@@ -44,11 +32,12 @@ for (const label of profileLabels) {
     page,
     profile,
   }) => {
-    await editProfileField(page, label);
+    const profileForm = new ProfileForm(page);
+    await profileForm.editField(label);
     for (const other of profileLabels.filter((item) => item !== label))
-      await expect(profileField(page, other)).toHaveAttribute('readonly');
-    await expect(profileSave(page)).toBeVisible();
-    await expect(profileCancel(page)).toBeVisible();
+      await expect(profileForm.field(other)).toHaveAttribute('readonly');
+    await expect(profileForm.saveButton).toBeVisible();
+    await expect(profileForm.cancelButton).toBeVisible();
     expect(profile.patches).toHaveLength(0);
   });
 }
@@ -57,17 +46,18 @@ test('смена поля, blur и ручной возврат значения 
   page,
   profile,
 }) => {
-  await changeProfileField(page, 'Имя', draft.name);
-  await editProfileField(page, 'Логин');
-  await expect(profileField(page, 'Имя')).toHaveValue(draft.name);
-  await expect(profileField(page, 'Имя')).toHaveAttribute('readonly');
-  await profileField(page, 'Логин').press('Tab');
-  await expect(profileField(page, 'Логин')).toHaveAttribute('readonly');
-  await expect(profileSave(page)).toBeVisible();
-  await expect(profileCancel(page)).toBeVisible();
-  await changeProfileField(page, 'Имя', user.name);
-  await expect(profileSave(page)).toBeEnabled();
-  await expect(profileCancel(page)).toBeEnabled();
+  const profileForm = new ProfileForm(page);
+  await profileForm.changeField('Имя', draft.name);
+  await profileForm.editField('Логин');
+  await expect(profileForm.field('Имя')).toHaveValue(draft.name);
+  await expect(profileForm.field('Имя')).toHaveAttribute('readonly');
+  await profileForm.field('Логин').press('Tab');
+  await expect(profileForm.field('Логин')).toHaveAttribute('readonly');
+  await expect(profileForm.saveButton).toBeVisible();
+  await expect(profileForm.cancelButton).toBeVisible();
+  await profileForm.changeField('Имя', user.name);
+  await expect(profileForm.saveButton).toBeEnabled();
+  await expect(profileForm.cancelButton).toBeEnabled();
   expect(profile.patches).toHaveLength(0);
 });
 
@@ -75,13 +65,14 @@ test('отмена восстанавливает все поля без PATCH �
   page,
   profile,
 }) => {
-  await fillProfile(page, draft);
-  await profileCancel(page).click();
-  await expectProfileView(page);
+  const profileForm = new ProfileForm(page);
+  await profileForm.fill(draft);
+  await profileForm.cancelButton.click();
+  await profileForm.expectView(user);
   expect(profile.patches).toHaveLength(0);
-  await leaveProfile(page);
-  await returnToProfile(page);
-  await expectProfileView(page);
+  await leaveProfile(page, profileForm);
+  await returnToProfile(page, profileForm);
+  await profileForm.expectView(user);
   expect(profile.users).toHaveLength(1);
   expect(profile.patches).toHaveLength(0);
 });
@@ -127,13 +118,14 @@ const saves: {
 
 for (const { title, changes, body } of saves) {
   test(`сохранение: ${title}, точное тело PATCH и токен`, async ({ page, profile }) => {
-    await editProfileField(page, 'Имя');
-    for (const [label, value] of changes) await changeProfileField(page, label, value);
-    await profileSave(page).click();
+    const profileForm = new ProfileForm(page);
+    await profileForm.editField('Имя');
+    for (const [label, value] of changes) await profileForm.changeField(label, value);
+    await profileForm.saveButton.click();
     await expect.poll(() => profile.patches.length).toBe(1);
     expectRequest(profile.patches[0], body, accessToken);
     await profile.respond(0);
-    await expectProfileView(page, confirmedUser);
+    await profileForm.expectView(confirmedUser);
     await expectSession(page);
     expect(profile.patches).toHaveLength(1);
   });
@@ -143,19 +135,20 @@ test('серверные данные становятся основой сле
   page,
   profile,
 }) => {
-  await fillProfile(page, draft);
-  await profileSave(page).click();
+  const profileForm = new ProfileForm(page);
+  await profileForm.fill(draft);
+  await profileForm.saveButton.click();
   await expect.poll(() => profile.patches.length).toBe(1);
   expectRequest(profile.patches[0], draft, accessToken);
   await profile.respond(0);
-  await expectProfileView(page, confirmedUser);
+  await profileForm.expectView(confirmedUser);
   await expectSession(page);
-  await fillProfile(page, { ...draft, name: 'Следующий черновик' });
-  await profileCancel(page).click();
-  await expectProfileView(page, confirmedUser);
-  await leaveProfile(page);
-  await returnToProfile(page);
-  await expectProfileView(page, confirmedUser);
+  await profileForm.fill({ ...draft, name: 'Следующий черновик' });
+  await profileForm.cancelButton.click();
+  await profileForm.expectView(confirmedUser);
+  await leaveProfile(page, profileForm);
+  await returnToProfile(page, profileForm);
+  await profileForm.expectView(confirmedUser);
   await expectSession(page);
   expect(profile.users).toHaveLength(1);
   expect(profile.patches).toHaveLength(1);
@@ -182,21 +175,22 @@ for (const failure of [
     page,
     profile,
   }) => {
-    await fillProfile(page, draft);
-    await profileField(page, 'Пароль').press('Enter');
+    const profileForm = new ProfileForm(page);
+    await profileForm.fill(draft);
+    await profileForm.field('Пароль').press('Enter');
     await expect.poll(() => profile.patches.length).toBe(1);
     expectRequest(profile.patches[0], draft, accessToken);
     if (failure.status) await profile.respond(0, failure.body, failure.status);
     else await profile.abort(0);
-    await expectProfileError(page, draft);
+    await profileForm.expectSaveError(draft);
     await expectSession(page);
     expect(profile.patches).toHaveLength(1);
     // Локальный черновик не доказывает сохранность общего user: проверяем отменой.
-    await profileCancel(page).click();
-    await expectProfileView(page);
-    await leaveProfile(page);
-    await returnToProfile(page);
-    await expectProfileView(page);
+    await profileForm.cancelButton.click();
+    await profileForm.expectView(user);
+    await leaveProfile(page, profileForm);
+    await returnToProfile(page, profileForm);
+    await profileForm.expectView(user);
     expect(profile.users).toHaveLength(1);
     expect(profile.patches).toHaveLength(1);
   });
@@ -206,26 +200,27 @@ test('ручной повтор через Enter очищает ошибку д�
   page,
   profile,
 }) => {
-  await fillProfile(page, draft);
-  await profileSave(page).click();
+  const profileForm = new ProfileForm(page);
+  await profileForm.fill(draft);
+  await profileForm.saveButton.click();
   await profile.respond(0, { success: false }, 500);
-  await expectProfileError(page, draft);
-  await editProfileField(page, 'Пароль');
+  await profileForm.expectSaveError(draft);
+  await profileForm.editField('Пароль');
   // После blur поля вновь readonly; Tab позволяет добраться до действий формы.
-  await profileField(page, 'Пароль').press('Tab');
-  await expect(profileCancel(page)).toBeFocused();
+  await profileForm.field('Пароль').press('Tab');
+  await expect(profileForm.cancelButton).toBeFocused();
   await page.keyboard.press('Tab');
-  await expect(profileSave(page)).toBeFocused();
-  await expect(profileForm(page).getByRole('alert')).not.toBeFocused();
-  await editProfileField(page, 'Пароль');
-  await profileField(page, 'Пароль').press('Enter');
+  await expect(profileForm.saveButton).toBeFocused();
+  await expect(profileForm.alert).not.toBeFocused();
+  await profileForm.editField('Пароль');
+  await profileForm.field('Пароль').press('Enter');
   await expect.poll(() => profile.patches.length).toBe(2);
-  await expect(profileForm(page)).toHaveAttribute('aria-busy', 'true');
-  await expect(profileForm(page).getByRole('alert')).toHaveCount(0);
+  await expect(profileForm.root).toHaveAttribute('aria-busy', 'true');
+  await expect(profileForm.alert).toHaveCount(0);
   expectRequest(profile.patches[0], draft, accessToken);
   expectRequest(profile.patches[1], draft, accessToken);
   await profile.respond(1);
-  await expectProfileView(page, confirmedUser);
+  await profileForm.expectView(confirmedUser);
   await expectSession(page);
   expect(profile.patches).toHaveLength(2);
 });
@@ -234,8 +229,9 @@ test('ожидание PATCH блокирует редактирование, о
   page,
   profile,
 }) => {
-  await fillProfile(page, draft);
-  const save = profileSave(page);
+  const profileForm = new ProfileForm(page);
+  await profileForm.fill(draft);
+  const save = profileForm.saveButton;
   await expect(save).toBeEnabled();
   const bounds = await save.boundingBox();
   expect(bounds).not.toBeNull();
@@ -245,19 +241,16 @@ test('ожидание PATCH блокирует редактирование, о
     bounds!.y + bounds!.height / 2
   );
   await expect.poll(() => profile.patches.length).toBe(1);
-  await expect(profileForm(page)).toHaveAttribute('aria-busy', 'true');
-  const saving = profileForm(page).getByRole('button', {
-    name: 'Сохраняем…',
-    exact: true,
-  });
+  await expect(profileForm.root).toHaveAttribute('aria-busy', 'true');
+  const saving = profileForm.savingButton;
   await expect(saving).toBeDisabled();
-  await expect(profileCancel(page)).toBeDisabled();
+  await expect(profileForm.cancelButton).toBeDisabled();
   for (const label of profileLabels) {
-    await expect(profileField(page, label)).toBeDisabled();
-    await profilePencil(page, label).click();
+    await expect(profileForm.field(label)).toBeDisabled();
+    await profileForm.pencil(label).click();
     await page.keyboard.type('недопустимый ввод');
   }
-  for (const button of [saving, profileCancel(page)]) {
+  for (const button of [saving, profileForm.cancelButton]) {
     const position = await button.boundingBox();
     expect(position).not.toBeNull();
     // disabled/pointer-events:none нельзя проверять ожидающим enabled locator.click.
@@ -267,18 +260,18 @@ test('ожидание PATCH блокирует редактирование, о
     );
     await page.keyboard.press('Enter');
   }
-  await expectProfileDraft(page, draft);
+  await profileForm.expectValues(draft);
   expect(profile.patches).toHaveLength(1);
   expectRequest(profile.patches[0], draft, accessToken);
   await profile.respond(0, { success: false }, 500);
-  await expectProfileError(page, draft);
+  await profileForm.expectSaveError(draft);
   const retry = { ...draft, name: `${draft.name} retry` };
-  await changeProfileField(page, 'Имя', retry.name);
-  await profileSave(page).click();
+  await profileForm.changeField('Имя', retry.name);
+  await profileForm.saveButton.click();
   await expect.poll(() => profile.patches.length).toBe(2);
   expectRequest(profile.patches[1], retry, accessToken);
   await profile.respond(1);
-  await expectProfileView(page, confirmedUser);
+  await profileForm.expectView(confirmedUser);
   expect(profile.patches).toHaveLength(2);
 });
 
@@ -286,11 +279,12 @@ test('сохранение продолжается после ухода, по�
   page,
   profile,
 }) => {
-  await fillProfile(page, draft);
-  await profileSave(page).click();
+  const profileForm = new ProfileForm(page);
+  await profileForm.fill(draft);
+  await profileForm.saveButton.click();
   await expect.poll(() => profile.patches.length).toBe(1);
   expectRequest(profile.patches[0], draft, accessToken);
-  await leaveProfile(page);
+  await leaveProfile(page, profileForm);
   // Ответ приходит уже на конструкторе. Ждём окончания доставки перед возвращением.
   const response = page.waitForResponse(
     (reply) =>
@@ -300,9 +294,9 @@ test('сохранение продолжается после ухода, по�
   await (await response).finished();
   await expect(page).toHaveURL('/');
   await expect(page.getByRole('heading', { name: 'Соберите бургер' })).toBeVisible();
-  await expect(profileForm(page)).toHaveCount(0);
-  await returnToProfile(page);
-  await expectProfileView(page, confirmedUser);
+  await expect(profileForm.root).toHaveCount(0);
+  await returnToProfile(page, profileForm);
+  await profileForm.expectView(confirmedUser);
   await expectSession(page);
   expect(profile.users).toHaveLength(1);
   expect(profile.patches).toHaveLength(1);
@@ -312,30 +306,31 @@ test('возврат до ответа показывает общее ожид�
   page,
   profile,
 }) => {
-  await fillProfile(page, draft);
-  await profileSave(page).click();
+  const profileForm = new ProfileForm(page);
+  await profileForm.fill(draft);
+  await profileForm.saveButton.click();
   await expect.poll(() => profile.patches.length).toBe(1);
-  await leaveProfile(page);
-  await returnToProfile(page);
-  await expect(profileForm(page)).toHaveAttribute('aria-busy', 'true');
-  await expect(profileForm(page).getByRole('status')).toHaveText('Сохраняем…');
+  await leaveProfile(page, profileForm);
+  await returnToProfile(page, profileForm);
+  await expect(profileForm.root).toHaveAttribute('aria-busy', 'true');
+  await expect(profileForm.root.getByRole('status')).toHaveText('Сохраняем…');
   // Черновик принадлежит ушедшей форме; новая показывает подтверждённый user.
-  await expectProfile(page);
+  await profileForm.expectConfirmed(user);
   for (const label of profileLabels) {
-    await expect(profileField(page, label)).toBeDisabled();
-    await expect(profileField(page, label)).toHaveAttribute('readonly');
-    await profilePencil(page, label).click();
+    await expect(profileForm.field(label)).toBeDisabled();
+    await expect(profileForm.field(label)).toHaveAttribute('readonly');
+    await profileForm.pencil(label).click();
     await page.keyboard.type('недопустимый ввод');
     await page.keyboard.press('Enter');
   }
-  await expect(profileSave(page)).toHaveCount(0);
-  await expect(profileCancel(page)).toHaveCount(0);
-  await expectProfile(page);
+  await expect(profileForm.saveButton).toHaveCount(0);
+  await expect(profileForm.cancelButton).toHaveCount(0);
+  await profileForm.expectConfirmed(user);
   expect(profile.patches).toHaveLength(1);
   expectRequest(profile.patches[0], draft, accessToken);
   await profile.respond(0);
-  await expectProfileView(page, confirmedUser);
-  await expect(profileForm(page).getByRole('status')).toHaveCount(0);
+  await profileForm.expectView(confirmedUser);
+  await expect(profileForm.root.getByRole('status')).toHaveCount(0);
   await expectSession(page);
   expect(profile.users).toHaveLength(1);
   expect(profile.patches).toHaveLength(1);

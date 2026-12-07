@@ -1,13 +1,14 @@
 import { authResponse, credentials, expect, submittedUser, test } from './fixtures/auth';
+import { user } from './fixtures/session';
 import {
   expectAlert,
   expectAlertSkippedByTab,
-  expectProfile,
   expectRequest,
   expectSession,
   expectStorage,
   fillAuth,
 } from './helpers/auth';
+import { ProfileForm } from './page-objects/profile-form';
 
 for (const register of [false, true]) {
   test(
@@ -28,7 +29,7 @@ for (const register of [false, true]) {
       await expect(page).toHaveURL('/');
       await expectSession(page);
       await page.getByRole('link', { name: 'Личный кабинет' }).click();
-      await expectProfile(page);
+      await new ProfileForm(page).expectConfirmed(user);
     }
   );
 
