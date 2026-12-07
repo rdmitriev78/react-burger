@@ -144,49 +144,6 @@ export const expectOrderRequest = async (
 };
 
 /**
- * Возвращает локатор диалога «Детали ингредиента».
- * @param page - Страница конструктора или прямой ссылки на ингредиент.
- */
-export const ingredientDetailsDialog = (page: Page): Locator =>
-  page.getByRole('dialog', { name: 'Детали ингредиента' });
-
-/**
- * Проверяет заголовок, загрузку изображения и пищевую ценность в открытом диалоге ингредиента.
- * @param page - Страница с открытым диалогом «Детали ингредиента».
- * @param ingredient - Ингредиент, с данными которого сверяется содержимое диалога.
- * @param dialog - Локатор диалога деталей на этой странице.
- */
-export const expectDetails = async (
-  page: Page,
-  ingredient: TIngredient,
-  dialog = ingredientDetailsDialog(page)
-): Promise<void> => {
-  await expect(
-    dialog.getByRole('heading', { name: ingredient.name, exact: true })
-  ).toBeVisible();
-  const image = dialog.getByRole('img', { name: ingredient.name, exact: true });
-  await expect(image).toHaveAttribute('src', ingredient.image_large);
-  await expect
-    .poll(() =>
-      image.evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth > 0)
-    )
-    .toBe(true);
-  for (const [label, value] of [
-    ['Калории, ккал', ingredient.calories],
-    ['Белки, г', ingredient.proteins],
-    ['Жиры, г', ingredient.fat],
-    ['Углеводы, г', ingredient.carbohydrates],
-  ] as const) {
-    await expect(
-      dialog
-        .locator('dl > div')
-        .filter({ has: page.getByText(label, { exact: true }) })
-        .locator('dd')
-    ).toHaveText(String(value));
-  }
-};
-
-/**
  * Нажимает кнопку «Закрыть окно» и ждёт исчезновения диалога.
  * @param page - Страница с открытым диалогом.
  * @param dialogs - Локатор всех диалогов на этой странице.

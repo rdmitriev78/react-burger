@@ -14,7 +14,6 @@ import {
   closeDialog,
   expectComposition,
   expectCount,
-  expectDetails,
   expectEmpty,
   expectOrderRequest,
   handle,
@@ -22,6 +21,7 @@ import {
   orderButton,
   rows,
 } from './helpers/constructor';
+import { IngredientModal } from './page-objects/ingredient-modal';
 
 test('открывает конструктор и показывает заголовок', async ({ page }) => {
   await openConstructor(page);
@@ -35,10 +35,11 @@ test('от деталей и перетаскивания до результа�
   api,
 }) => {
   await openConstructor(page);
+  const ingredientModal = new IngredientModal(page);
   const dialogs = page.getByRole('dialog');
   await card(page, main).click();
-  await expectDetails(page, main);
-  await closeDialog(page, dialogs);
+  await ingredientModal.expectDetails(main);
+  await ingredientModal.closeByButton();
   for (const ingredient of [bun, main, sauce]) await add(page, ingredient);
   await expectComposition(page, [main, sauce], 370);
   const submit = orderButton(page);
