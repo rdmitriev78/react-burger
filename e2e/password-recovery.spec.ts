@@ -15,6 +15,8 @@ import {
   expectAlertSkippedByTab,
 } from './helpers/auth';
 import { reloadPage } from './helpers/constructor';
+import { AuthForm } from './page-objects/auth-form';
+import { PasswordRecoveryForm } from './page-objects/password-recovery-form';
 
 test('запрашивает письмо, сохраняет доступ после reload и сбрасывает пароль без авторизации', async ({
   page,
@@ -22,31 +24,33 @@ test('запрашивает письмо, сохраняет доступ по�
 }) => {
   await page.goto('/forgot-password');
   await expectStorage(page);
-  await fillRecovery(page, false);
-  await page.getByLabel('Укажите e-mail').press('Enter');
-  await expect(page.getByRole('button', { name: 'Отправляем…' })).toBeDisabled();
+  const request = await fillRecovery(page, false);
+  const reset = new PasswordRecoveryForm(page, true);
+  const login = new AuthForm(page);
+  await request.email.press('Enter');
+  await expect(request.submitting).toBeDisabled();
   await expectStorage(page);
   await auth.reply('forgot', 0, recoveryResponse);
   expectRequest(auth.requests('forgot')[0], { email: recoveryEmail });
   await expect(page).toHaveURL('/reset-password');
   await expectStorage(page, { passwordResetRequested: 'true' });
   await reloadPage(page);
-  await expect(page.getByLabel('Введите код из письма')).toBeVisible();
+  await expect(reset.code).toBeVisible();
   await expectStorage(page, { passwordResetRequested: 'true' });
   expect(auth.requests('forgot')).toHaveLength(1);
-  await fillRecovery(page, true);
-  await page.getByLabel('Введите код из письма').press('Enter');
+  await reset.fillReset('a', recoveryCode);
+  await reset.code.press('Enter');
   await auth.reply('reset', 0, recoveryResponse);
   expectRequest(auth.requests('reset')[0], { password: 'a', token: recoveryCode });
   await expect(page).toHaveURL('/login');
   await expectStorage(page);
-  await expect(page.getByLabel('E-mail', { exact: true })).toHaveValue('');
-  await expect(page.getByLabel('Пароль', { exact: true })).toHaveValue('');
+  await expect(login.email).toHaveValue('');
+  await expect(login.password).toHaveValue('');
   expect(auth.requests('login')).toHaveLength(0);
   expect(auth.requests('token')).toHaveLength(0);
   await page.goto('/reset-password');
   await expect(page).toHaveURL('/forgot-password');
-  await expect(page.getByLabel('Введите код из письма')).toHaveCount(0);
+  await expect(reset.code).toHaveCount(0);
   expect(auth.requests('reset')).toHaveLength(1);
 });
 
@@ -73,8 +77,10 @@ for (const value of [null, 'false']) {
     }) => {
       await page.goto('/reset-password');
       await expect(page).toHaveURL('/forgot-password');
-      await expect(page.getByLabel('Укажите e-mail')).toBeVisible();
-      await expect(page.getByLabel('Введите код из письма')).toHaveCount(0);
+      const request = new PasswordRecoveryForm(page, false);
+      const reset = new PasswordRecoveryForm(page, true);
+      await expect(request.email).toBeVisible();
+      await expect(reset.code).toHaveCount(0);
       await expectStorage(page, value === null ? {} : { passwordResetRequested: value });
       expect(auth.requests('forgot')).toHaveLength(0);
       expect(auth.requests('reset')).toHaveLength(0);
@@ -89,7 +95,6 @@ for (const reset of [false, true]) {
     const operation = reset ? 'reset' : 'forgot';
     const path = reset ? '/reset-password' : '/forgot-password';
     const target = reset ? '/login' : '/reset-password';
-    const buttonName = reset ? 'Сохранить' : 'Восстановить';
     const fieldName = reset ? 'Введите код из письма' : 'Укажите e-mail';
     const message = reset
       ? 'Не удалось сбросить пароль. Проверьте код и повторите попытку.'
@@ -109,10 +114,10 @@ for (const reset of [false, true]) {
         auth,
       }) => {
         await page.goto(path);
-        await fillRecovery(page, reset);
-        const field = page.getByLabel(invalid.field, { exact: true });
+        const form = await fillRecovery(page, reset);
+        const field = form.field(invalid.field);
         await field.fill(invalid.value);
-        await page.getByRole('button', { name: buttonName, exact: true }).click();
+        await form.submit.click();
         await expect
           .poll(() =>
             field.evaluate(
@@ -146,28 +151,21 @@ for (const reset of [false, true]) {
         browserName,
       }) => {
         await page.goto(path);
-        await fillRecovery(page, reset);
-        const field = page.getByLabel(fieldName, { exact: true });
+        const form = await fillRecovery(page, reset);
+        const field = form.primaryField;
         await field.press('Enter');
         await auth.reply(operation, 0, failure.body, { status: failure.status });
-        await expectAlert(page, field, message);
+        await expectAlert(form.alert, field, message);
         await expect(page).toHaveURL(path);
         await expect(field).toHaveValue(reset ? recoveryCode : recoveryEmail);
-        if (reset)
-          await expect(page.getByLabel('Введите новый пароль')).toHaveValue('a');
+        if (reset) await expect(form.password).toHaveValue('a');
         await expectStorage(page, reset ? { passwordResetRequested: 'true' } : {});
-        await expectAlertSkippedByTab(
-          page,
-          browserName,
-          buttonName,
-          'Войти',
-          reset ? 'Введите новый пароль' : 'Укажите e-mail'
-        );
+        await expectAlertSkippedByTab(page, browserName, form);
         expect(auth.requests(operation)).toHaveLength(1);
         expect(auth.requests('token')).toHaveLength(0);
         // Код с пробелами сначала передаётся неизменённым; после отказа исправляется вручную.
         if (reset) await field.fill('new-code');
-        await page.getByRole('button', { name: buttonName, exact: true }).click();
+        await form.submit.click();
         await auth.reply(operation, 1, recoveryResponse);
         await expect(page).toHaveURL(target);
         await expectStorage(page, reset ? {} : { passwordResetRequested: 'true' });
@@ -190,24 +188,17 @@ for (const reset of [false, true]) {
       auth,
     }) => {
       await page.goto(path);
-      await fillRecovery(page, reset);
-      await page.getByRole('button', { name: buttonName, exact: true }).dblclick();
-      const field = page.getByLabel(fieldName, { exact: true });
+      const form = await fillRecovery(page, reset);
+      await form.submit.dblclick();
+      const field = form.primaryField;
       await field.press('Enter');
-      await expect(
-        page.getByRole('button', {
-          name: reset ? 'Сохраняем…' : 'Отправляем…',
-          exact: true,
-        })
-      ).toBeDisabled();
-      await expect(page.getByRole('form')).toHaveAttribute('aria-busy', 'true');
+      await expect(form.submitting).toBeDisabled();
+      await expect(form.root).toHaveAttribute('aria-busy', 'true');
       expect(auth.requests(operation)).toHaveLength(1);
       await auth.reply(operation, 0, { success: false }, { status: 500 });
-      await expectAlert(page, field, message);
-      await expect(
-        page.getByRole('button', { name: buttonName, exact: true })
-      ).toBeEnabled();
-      await expect(page.getByRole('form')).toHaveAttribute('aria-busy', 'false');
+      await expectAlert(form.alert, field, message);
+      await expect(form.submit).toBeEnabled();
+      await expect(form.root).toHaveAttribute('aria-busy', 'false');
       await field.press('Enter');
       await auth.reply(operation, 1, recoveryResponse);
       await expect(page).toHaveURL(target);

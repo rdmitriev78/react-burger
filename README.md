@@ -71,7 +71,18 @@ Production preview проверяет локальную сборку; конф�
 | `burgerApi.util.upsertQueryData()` | Наполнение настоящего кеша без HTTP для проверки поиска, группировки и обновления каталога | [ingredients-selectors.spec.ts](src/services/ingredients/ingredients-selectors.spec.ts) |
 | MSW, управляемый Promise, `vi.useFakeTimers()` и `vi.spyOn()` | Отправка заказа через настоящий store: блокировка дублей, ошибки, повтор, отмена HTTP и очистка таймера | [order-thunks.spec.ts](src/services/order/order-thunks.spec.ts) |
 | Playwright `routeFromHAR()` | Воспроизведение HTTP-ответов из HAR в браузерных тестах | [constructor.spec.ts](e2e/constructor.spec.ts), [ingredient-modal.spec.ts](e2e/ingredient-modal.spec.ts), [order-submission.spec.ts](e2e/order-submission.spec.ts) |
-| Playwright Page Object Model (POM) | Объекты окон деталей ингредиента и заказа, окна оформления и формы профиля объединяют локаторы, действия и повторяющиеся проверки | [IngredientModal](e2e/page-objects/ingredient-modal.ts), [ingredient-modal.spec.ts](e2e/ingredient-modal.spec.ts), [OrderInfoModal](e2e/page-objects/order-info-modal.ts), [feed.spec.ts](e2e/feed.spec.ts), [OrderSubmissionModal](e2e/page-objects/order-submission-modal.ts), [order-submission.spec.ts](e2e/order-submission.spec.ts), [ProfileForm](e2e/page-objects/profile-form.ts), [profile.spec.ts](e2e/profile.spec.ts) |
+| Playwright Page Object Model (POM) | Объекты компонентов и страниц объединяют локаторы, действия и повторяющиеся проверки | [Примеры POM в E2E](#page-object-model-в-playwright) |
+
+### Page Object Model в Playwright
+
+Объекты в [`e2e/page-objects/`](e2e/page-objects/) используют `Page` из текущей фикстуры Playwright. Сценарии задают ожидаемые данные и проверяют переходы, сетевые запросы и хранилище.
+
+| Что проверяют | Объекты | Сценарии |
+| --- | --- | --- |
+| Каталог, сборка бургера и оформление | [BurgerCatalog](e2e/page-objects/burger-catalog.ts), [BurgerConstructor](e2e/page-objects/burger-constructor.ts), [IngredientModal](e2e/page-objects/ingredient-modal.ts), [OrderSubmissionModal](e2e/page-objects/order-submission-modal.ts) | [constructor.spec.ts](e2e/constructor.spec.ts), [ingredient-modal.spec.ts](e2e/ingredient-modal.spec.ts), [order-submission.spec.ts](e2e/order-submission.spec.ts) |
+| Вход, регистрация, восстановление пароля и проверка сессии | [AuthForm](e2e/page-objects/auth-form.ts), [PasswordRecoveryForm](e2e/page-objects/password-recovery-form.ts), [SessionCheck](e2e/page-objects/session-check.ts) | [auth.spec.ts](e2e/auth.spec.ts), [password-recovery.spec.ts](e2e/password-recovery.spec.ts), [session-routing.spec.ts](e2e/session-routing.spec.ts) |
+| Шапка, личный кабинет и страница 404 | [AppHeader](e2e/page-objects/app-header.ts), [ProfileMenu](e2e/page-objects/profile-menu.ts), [ProfileForm](e2e/page-objects/profile-form.ts), [NotFoundPage](e2e/page-objects/not-found-page.ts) | [navigation.spec.ts](e2e/navigation.spec.ts), [profile.spec.ts](e2e/profile.spec.ts), [order-history.spec.ts](e2e/order-history.spec.ts) |
+| Лента, история, карточки и детали заказов | [FeedPage](e2e/page-objects/feed-page.ts), [OrderHistoryPage](e2e/page-objects/order-history-page.ts), [OrderList](e2e/page-objects/order-list.ts), [OrderCard](e2e/page-objects/order-card.ts), [OrderInfoModal](e2e/page-objects/order-info-modal.ts) | [feed.spec.ts](e2e/feed.spec.ts), [order-history.spec.ts](e2e/order-history.spec.ts) |
 
 ### Снимки DOM и пользовательские взаимодействия
 

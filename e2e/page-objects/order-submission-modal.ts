@@ -10,6 +10,7 @@ export class OrderSubmissionModal {
   readonly pending: Locator;
   readonly success: Locator;
   readonly stopped: Locator;
+  readonly stoppedMessage: Locator;
   readonly errorMessage: Locator;
   readonly stopWaitingButton: Locator;
   private readonly page: Page;
@@ -23,6 +24,9 @@ export class OrderSubmissionModal {
       name: 'Ожидание прекращено',
       exact: true,
     });
+    this.stoppedMessage = this.stopped.getByText(
+      'Заказ мог быть создан, но подтверждение не получено.'
+    );
     this.errorMessage = page
       .getByRole('dialog', { name: 'Ошибка оформления заказа', exact: true })
       .getByRole('alert');

@@ -12,33 +12,19 @@ import { ingredients } from './fixtures/burger';
 import { expect, personalOrdersUrl, test } from './fixtures/order-history';
 import { accessToken } from './fixtures/session';
 import { expectModalLock, expectUnlocked, reloadPage } from './helpers/constructor';
+import { expectImagesLoaded, expectVisibleImagesLoaded } from './helpers/images';
 import { observeWebSocketConnections } from './helpers/order-stream';
+import { FeedPage } from './page-objects/feed-page';
+import { OrderCard } from './page-objects/order-card';
+import { OrderHistoryPage } from './page-objects/order-history-page';
 import { OrderInfoModal } from './page-objects/order-info-modal';
 import { ProfileForm } from './page-objects/profile-form';
+import { ProfileMenu } from './page-objects/profile-menu';
 
-import type { JSHandle, Locator, Page, Request } from '@playwright/test';
+import type { JSHandle, Page, Request } from '@playwright/test';
 
 const historyUrl = '/profile/orders';
 const orderUrl = (id: string): string => `${historyUrl}/${id}`;
-const historyLink = (page: Page): Locator =>
-  page
-    .getByRole('navigation', { name: 'Меню профиля', exact: true })
-    .getByRole('link', { name: 'История заказов', exact: true });
-const orders = (page: Page): Locator =>
-  page.getByRole('list', { name: 'Заказы пользователя', exact: true });
-const cards = (page: Page): Locator => orders(page).getByRole('link');
-const card = (page: Page, order: { _id: string }): Locator =>
-  orders(page).locator(`a[href="${orderUrl(order._id)}"]`);
-const historyLoading = (page: Page): Locator =>
-  page.getByText('Загружаем заказы…', { exact: true });
-const emptyHistory = (page: Page): Locator =>
-  page.getByText('У вас пока нет заказов', { exact: true });
-const disconnected = (page: Page): Locator =>
-  page.getByText('Связь потеряна. Данные не обновляются.', { exact: true });
-const backgroundCard = (page: Page, order: { _id: string }): Locator =>
-  // Пока окно открыто, фон inert и поиск по доступным ролям исключает список.
-  page.locator(`[aria-label="Заказы пользователя"] a[href="${orderUrl(order._id)}"]`);
-
 const clockStart = new Date('2026-11-20T12:00:00Z');
 const pausedTime = new Date('2026-11-20T13:00:00Z');
 // RTK Query публикует обновление потока на следующем кадре.
@@ -60,18 +46,6 @@ const updatedSnapshot = {
   ...orderedSnapshot,
   orders: [repeatedOrder, { ...orderedSnapshot.orders[0], status: 'done' }],
   total: 2,
-};
-
-const expectCards = async (
-  page: Page,
-  expected: readonly { name: string }[]
-): Promise<void> => {
-  await expect(cards(page)).toHaveCount(expected.length);
-  if (expected.length > 0) {
-    await expect(orders(page).getByRole('heading', { level: 2 })).toHaveText(
-      expected.map(({ name }) => name)
-    );
-  }
 };
 
 const expectReadyOrder = async (
@@ -111,18 +85,16 @@ test('меню профиля открывает персональную ист
   page,
   history,
 }) => {
+  const historyPage = new OrderHistoryPage(page);
+  const menu = new ProfileMenu(page);
   await page.goto('/profile');
   await expect(new ProfileForm(page).root).toBeVisible();
   const originalDocument = await page.evaluateHandle(() => document);
-  await historyLink(page).click();
+  await menu.historyLink.click();
 
   await expect(page).toHaveURL(historyUrl);
-  await expect(historyLink(page)).toHaveAttribute('aria-current', 'page');
-  await expect(
-    page.getByText('В этом разделе вы можете просмотреть свою историю заказов', {
-      exact: true,
-    })
-  ).toBeVisible();
+  await expect(menu.historyLink).toHaveAttribute('aria-current', 'page');
+  await expect(menu.historyDescription).toBeVisible();
   expect(
     await page.evaluate(
       (sourceDocument) => document === sourceDocument,
@@ -135,13 +107,13 @@ test('меню профиля открывает персональную ист
   expect(history.users).toHaveLength(1);
   expect(await history.users[0].headerValue('authorization')).toBe(accessToken);
 
-  await expect(historyLoading(page)).toBeVisible();
-  await expect(emptyHistory(page)).toHaveCount(0);
-  await expectCards(page, []);
+  await expect(historyPage.orders.loading).toBeVisible();
+  await expect(historyPage.orders.empty).toHaveCount(0);
+  await historyPage.orders.expectCards([]);
   socket.send(JSON.stringify(emptySnapshot));
-  await expect(emptyHistory(page)).toBeVisible();
-  await expect(historyLoading(page)).toHaveCount(0);
-  await expectCards(page, []);
+  await expect(historyPage.orders.empty).toBeVisible();
+  await expect(historyPage.orders.loading).toHaveCount(0);
+  await historyPage.orders.expectCards([]);
   expect(history.connections).toHaveLength(1);
 });
 
@@ -149,47 +121,46 @@ test('персональные карточки сохраняют сервер�
   page,
   history,
 }) => {
+  const historyPage = new OrderHistoryPage(page);
   await page.goto(historyUrl);
   (await history.connection(0)).send(JSON.stringify(orderedSnapshot));
-  await expectCards(page, orderedSnapshot.orders);
+  await historyPage.orders.expectCards(orderedSnapshot.orders);
   for (const [index, order, number, status] of [
     [0, longOrder, '#034534', 'Готовится'],
     [1, createdOrder, '#034535', 'Создан'],
     [2, repeatedOrder, '#034530', 'Выполнен'],
   ] as const) {
-    const item = cards(page).nth(index);
+    const item = historyPage.orders.cards.nth(index);
+    const card = new OrderCard(item);
     await expect(item).toHaveAttribute('href', orderUrl(order._id));
-    await expect(item.getByText(number, { exact: true })).toBeVisible();
-    await expect(item.getByText(status, { exact: true })).toBeVisible();
+    await expect(card.text(number)).toBeVisible();
+    await expect(card.text(status)).toBeVisible();
   }
-  await expect(
-    card(page, repeatedOrder).getByText('250', { exact: true })
-  ).toBeVisible();
-  await expect(page.getByRole('region', { name: 'Статистика заказов' })).toHaveCount(0);
+  await expect(historyPage.card(orderUrl(repeatedOrder._id)).text('250')).toBeVisible();
+  await expect(new FeedPage(page).stats).toHaveCount(0);
 });
 
 test('новый снимок заменяет список, а пустой удаляет оставшиеся заказы', async ({
   page,
   history,
 }) => {
+  const historyPage = new OrderHistoryPage(page);
   await page.goto(historyUrl);
   const socket = await history.connection(0);
   socket.send(JSON.stringify(orderedSnapshot));
-  await expectCards(page, orderedSnapshot.orders);
+  await historyPage.orders.expectCards(orderedSnapshot.orders);
   await expect(
-    card(page, longOrder).getByText('Готовится', { exact: true })
+    historyPage.card(orderUrl(longOrder._id)).text('Готовится')
   ).toBeVisible();
 
   socket.send(JSON.stringify(updatedSnapshot));
-  await expectCards(page, updatedSnapshot.orders);
-  await expect(card(page, createdOrder)).toHaveCount(0);
-  await expect(
-    card(page, longOrder).getByText('Выполнен', { exact: true })
-  ).toBeVisible();
+  await historyPage.orders.expectCards(updatedSnapshot.orders);
+  await expect(historyPage.card(orderUrl(createdOrder._id)).link).toHaveCount(0);
+  await expect(historyPage.card(orderUrl(longOrder._id)).text('Выполнен')).toBeVisible();
 
   socket.send(JSON.stringify(emptySnapshot));
-  await expect(emptyHistory(page)).toBeVisible();
-  await expectCards(page, []);
+  await expect(historyPage.orders.empty).toBeVisible();
+  await historyPage.orders.expectCards([]);
   expect(history.connections).toHaveLength(1);
 });
 
@@ -197,26 +168,25 @@ test('разрыв до первого снимка показывает оши�
   page,
   history,
 }) => {
+  const historyPage = new OrderHistoryPage(page);
   await page.clock.install({ time: clockStart });
   await page.goto(historyUrl);
   const first = await history.connection(0);
-  await expect(historyLoading(page)).toBeVisible();
+  await expect(historyPage.orders.loading).toBeVisible();
   const reconnectTimes = await observeWebSocketConnections(page, first.url());
   await page.clock.pauseAt(pausedTime);
   await first.close({ code: 1011 });
   await page.clock.runFor(frameMs);
 
-  const error = page
-    .getByRole('alert')
-    .filter({ hasText: 'Не удалось загрузить заказы' });
+  const error = historyPage.orders.error;
   await expect(error).toBeVisible();
-  await expect(disconnected(page)).toBeVisible();
-  await expect(historyLoading(page)).toHaveCount(0);
-  await expect(emptyHistory(page)).toHaveCount(0);
-  await expectCards(page, []);
+  await expect(historyPage.orders.disconnected).toBeVisible();
+  await expect(historyPage.orders.loading).toHaveCount(0);
+  await expect(historyPage.orders.empty).toHaveCount(0);
+  await historyPage.orders.expectCards([]);
   expect(history.connections).toHaveLength(1);
 
-  const retry = page.getByRole('button', { name: 'Повторить', exact: true });
+  const retry = historyPage.orders.retry;
   await expect(retry).toBeEnabled();
   await retry.press('Enter');
   const second = await history.connection(1);
@@ -226,9 +196,9 @@ test('разрыв до первого снимка показывает оши�
   await reconnectTimes.dispose();
   await page.clock.resume();
   second.send(JSON.stringify(personalSnapshot));
-  await expectCards(page, personalSnapshot.orders);
+  await historyPage.orders.expectCards(personalSnapshot.orders);
   await expect(error).toHaveCount(0);
-  await expect(disconnected(page)).toHaveCount(0);
+  await expect(historyPage.orders.disconnected).toHaveCount(0);
   expect(history.connections).toHaveLength(2);
 });
 
@@ -238,22 +208,20 @@ for (const mode of ['автоматический', 'ручной'] as const) {
     page,
     history,
   }) => {
+    const historyPage = new OrderHistoryPage(page);
     await page.clock.install({ time: clockStart });
     await page.goto(historyUrl);
     const first = await history.connection(0);
     first.send(JSON.stringify(orderedSnapshot));
-    await expectCards(page, orderedSnapshot.orders);
+    await historyPage.orders.expectCards(orderedSnapshot.orders);
     const reconnectTimes = await observeWebSocketConnections(page, first.url());
     await page.clock.pauseAt(pausedTime);
     await first.close({ code: 1011 });
     await page.clock.runFor(frameMs);
 
-    await expect(disconnected(page)).toBeVisible();
-    await expectCards(page, orderedSnapshot.orders);
-    const retry = page.getByRole('button', {
-      name: 'Повторить подключение',
-      exact: true,
-    });
+    await expect(historyPage.orders.disconnected).toBeVisible();
+    await historyPage.orders.expectCards(orderedSnapshot.orders);
+    const retry = historyPage.orders.reconnect();
     await expect(retry).toBeEnabled();
     if (automatic) {
       await page.clock.runFor(firstRetryDelayMs - frameMs - 1);
@@ -271,14 +239,14 @@ for (const mode of ['автоматический', 'ручной'] as const) {
       pausedTime.getTime() + expectedDelay,
     ]);
     await reconnectTimes.dispose();
-    await expectCards(page, orderedSnapshot.orders);
+    await historyPage.orders.expectCards(orderedSnapshot.orders);
     await page.clock.resume();
     second.send(JSON.stringify(updatedSnapshot));
-    await expectCards(page, updatedSnapshot.orders);
+    await historyPage.orders.expectCards(updatedSnapshot.orders);
     await expect(
-      card(page, longOrder).getByText('Выполнен', { exact: true })
+      historyPage.card(orderUrl(longOrder._id)).text('Выполнен')
     ).toBeVisible();
-    await expect(disconnected(page)).toHaveCount(0);
+    await expect(historyPage.orders.disconnected).toHaveCount(0);
     await expect(retry).toHaveCount(0);
     expect(history.connections).toHaveLength(2);
   });
@@ -289,6 +257,7 @@ for (const method of ['крестиком', 'кликом по подложке'
     page,
     history,
   }) => {
+    const historyPage = new OrderHistoryPage(page);
     const orderInfo = new OrderInfoModal(page);
     await page.clock.setFixedTime(clockStart);
     await page.goto(historyUrl);
@@ -300,14 +269,14 @@ for (const method of ['крестиком', 'кликом по подложке'
       total: fillers.length + 1,
     };
     socket.send(JSON.stringify(snapshot));
-    const list = orders(page);
-    const source = card(page, repeatedOrder);
+    const list = historyPage.orders.root;
+    const source = historyPage.card(orderUrl(repeatedOrder._id)).link;
     await source.scrollIntoViewIfNeeded();
     const scrollBefore = await list.evaluate((element) => element.scrollTop);
     expect(scrollBefore).toBeGreaterThan(0);
     const originalDocument = await page.evaluateHandle(() => document);
-    await expect(source.getByText('Сегодня, 10:00', { exact: true })).toBeVisible();
-    await expect(source.getByText('250', { exact: true })).toBeVisible();
+    await expect(new OrderCard(source).text('Сегодня, 10:00')).toBeVisible();
+    await expect(new OrderCard(source).text('250')).toBeVisible();
 
     await source.click();
     await expectReadyOrder(page, orderInfo, repeatedOrder);
@@ -317,15 +286,11 @@ for (const method of ['крестиком', 'кликом по подложке'
         originalDocument
       )
     ).toBe(true);
-    await expect(
-      orderInfo.dialogs.getByRole('heading', { name: '#034530', exact: true })
-    ).toBeVisible();
-    await expect(orderInfo.dialogs.getByText('Выполнен', { exact: true })).toBeVisible();
-    await expect(
-      orderInfo.dialogs.getByText('Сегодня, 10:00', { exact: true })
-    ).toBeVisible();
-    await expect(orderInfo.dialogs.getByText('250', { exact: true })).toBeVisible();
-    const rows = orderInfo.composition.getByRole('listitem');
+    await expect(orderInfo.heading('#034530')).toBeVisible();
+    await expect(orderInfo.text('Выполнен')).toBeVisible();
+    await expect(orderInfo.text('Сегодня, 10:00')).toBeVisible();
+    await expect(orderInfo.text('250')).toBeVisible();
+    const rows = orderInfo.compositionRows;
     await expect(rows).toHaveCount(3);
     const expectedRows = [
       [0, '2 x 20'],
@@ -335,18 +300,15 @@ for (const method of ['крестиком', 'кликом по подложке'
     for (const [index, [ingredientIndex, countAndPrice]] of expectedRows.entries()) {
       const ingredient = ingredients[ingredientIndex];
       const row = rows.nth(index);
-      await expect(row.getByText(ingredient.name, { exact: true })).toBeVisible();
-      await expect(row.getByText(countAndPrice, { exact: true })).toBeVisible();
-      await expect(row.getByAltText(ingredient.name, { exact: true })).toHaveAttribute(
-        'src',
-        ingredient.image_mobile
-      );
+      await expect(orderInfo.text(ingredient.name, row)).toBeVisible();
+      await expect(orderInfo.text(countAndPrice, row)).toBeVisible();
+      await expect(
+        orderInfo.ingredientImageByName(row, ingredient.name)
+      ).toHaveAttribute('src', ingredient.image_mobile);
     }
 
     await expectModalLock(page);
-    await orderInfo.dialogs
-      .getByRole('heading', { name: repeatedOrder.name, exact: true })
-      .click();
+    await orderInfo.heading(repeatedOrder.name).click();
     await expect(orderInfo.dialogs).toBeVisible();
     if (method === 'крестиком') await orderInfo.closeByButton();
     else await orderInfo.closeByOverlay();
@@ -368,7 +330,7 @@ for (const method of ['крестиком', 'кликом по подложке'
         orders: [...fillers, { ...repeatedOrder, status: 'pending' }],
       })
     );
-    await expect(source.getByText('Готовится', { exact: true })).toBeVisible();
+    await expect(new OrderCard(source).text('Готовится')).toBeVisible();
     expect(history.connections).toHaveLength(1);
   });
 }
@@ -378,10 +340,11 @@ test('Enter открывает детали, а Escape возвращает фо
   page,
   history,
 }) => {
+  const historyPage = new OrderHistoryPage(page);
   const orderInfo = new OrderInfoModal(page);
   await page.goto(historyUrl);
   (await history.connection(0)).send(JSON.stringify(personalSnapshot));
-  const source = card(page, longOrder);
+  const source = historyPage.card(orderUrl(longOrder._id)).link;
   await expect(source).toBeVisible();
   if (browserName === 'webkit' && platform === 'win32') {
     // В Windows WebKit настройки раннера исключают ссылки из последовательного Tab.
@@ -413,6 +376,8 @@ test('прямая ссылка ждёт снимок и возвращает ф
   page,
   history,
 }) => {
+  const historyPage = new OrderHistoryPage(page);
+  const menu = new ProfileMenu(page);
   const orderInfo = new OrderInfoModal(page);
   await page.goto(orderUrl(repeatedOrder._id));
   const socket = await history.connection(0);
@@ -421,11 +386,11 @@ test('прямая ссылка ждёт снимок и возвращает ф
   await expect(orderInfo.closeButton).toBeFocused();
   socket.send(JSON.stringify(personalSnapshot));
   await expectReadyOrder(page, orderInfo, repeatedOrder);
-  await expect(backgroundCard(page, longOrder)).toBeVisible();
+  await expect(historyPage.backgroundCard(orderUrl(longOrder._id)).link).toBeVisible();
   await orderInfo.closeByButton();
   await expectHistoryOpen(page, orderInfo);
-  await expect(historyLink(page)).toBeFocused();
-  await expectCards(page, personalSnapshot.orders);
+  await expect(menu.historyLink).toBeFocused();
+  await historyPage.orders.expectCards(personalSnapshot.orders);
   expect(history.connections).toHaveLength(1);
 });
 
@@ -435,32 +400,34 @@ test.describe('перезагрузка и история браузера', () 
   test('перезагрузка после клика сохраняет запись списка и запись деталей', async ({
     page,
   }) => {
+    const historyPage = new OrderHistoryPage(page);
+    const menu = new ProfileMenu(page);
     const orderInfo = new OrderInfoModal(page);
     await page.goto('/profile');
     await expect(new ProfileForm(page).root).toBeVisible();
-    await historyLink(page).click();
+    await menu.historyLink.click();
     await expectHistoryOpen(page, orderInfo);
-    await expectCards(page, personalSnapshot.orders);
-    await card(page, repeatedOrder).click();
+    await historyPage.orders.expectCards(personalSnapshot.orders);
+    await historyPage.card(orderUrl(repeatedOrder._id)).link.click();
     await expectReadyOrder(page, orderInfo, repeatedOrder);
     await reloadPage(page);
     await expectReadyOrder(page, orderInfo, repeatedOrder);
 
     await orderInfo.closeByButton();
     await expectHistoryOpen(page, orderInfo);
-    await expectCards(page, personalSnapshot.orders);
+    await historyPage.orders.expectCards(personalSnapshot.orders);
     await page.goForward();
     await expectReadyOrder(page, orderInfo, repeatedOrder);
     await page.goBack();
     await expectHistoryOpen(page, orderInfo);
-    await expectCards(page, personalSnapshot.orders);
+    await historyPage.orders.expectCards(personalSnapshot.orders);
     await page.goBack();
     await expect(page).toHaveURL('/profile');
     await expect(new ProfileForm(page).root).toBeVisible();
     await expect(orderInfo.dialogs).toHaveCount(0);
     await page.goForward();
     await expectHistoryOpen(page, orderInfo);
-    await expectCards(page, personalSnapshot.orders);
+    await historyPage.orders.expectCards(personalSnapshot.orders);
     await page.goForward();
     await expectReadyOrder(page, orderInfo, repeatedOrder);
   });
@@ -468,25 +435,32 @@ test.describe('перезагрузка и история браузера', () 
   test('перезагрузка прямой ссылки и закрытие заменяют запись деталей списком', async ({
     page,
   }) => {
+    const historyPage = new OrderHistoryPage(page);
+    const menu = new ProfileMenu(page);
     const orderInfo = new OrderInfoModal(page);
     const previousUrl = `${historyUrl}?before=direct`;
     await page.goto(previousUrl);
-    await expectCards(page, personalSnapshot.orders);
+    await historyPage.orders.expectCards(personalSnapshot.orders);
+    // Полный переход может отменить ещё загружаемые изображения в Firefox.
+    await expectImagesLoaded(historyPage.orders.images);
     await page.goto(orderUrl(repeatedOrder._id));
     await expectReadyOrder(page, orderInfo, repeatedOrder);
+    await expectVisibleImagesLoaded(page);
     await reloadPage(page);
     await expectReadyOrder(page, orderInfo, repeatedOrder);
 
     await orderInfo.closeByButton();
     await expectHistoryOpen(page, orderInfo);
-    await expect(historyLink(page)).toBeFocused();
-    await expectCards(page, personalSnapshot.orders);
+    await expect(menu.historyLink).toBeFocused();
+    await historyPage.orders.expectCards(personalSnapshot.orders);
+    await expectImagesLoaded(historyPage.orders.images);
     await page.goBack();
     await expectHistoryOpen(page, orderInfo, previousUrl);
-    await expectCards(page, personalSnapshot.orders);
+    await historyPage.orders.expectCards(personalSnapshot.orders);
+    await expectImagesLoaded(historyPage.orders.images);
     await page.goForward();
     await expectHistoryOpen(page, orderInfo);
-    await expectCards(page, personalSnapshot.orders);
+    await historyPage.orders.expectCards(personalSnapshot.orders);
   });
 });
 
@@ -498,7 +472,7 @@ const expectDetailRequest = async (request: Request, id: string): Promise<void> 
 
 const expectNotFound = async (orderInfo: OrderInfoModal): Promise<void> => {
   await expect(orderInfo.dialogs).toHaveAccessibleName('Заказ не найден');
-  await expect(orderInfo.dialogs.getByRole('alert')).toHaveText(
+  await expect(orderInfo.alert).toHaveText(
     'Проверьте ссылку или выберите другой заказ.'
   );
   await expect(orderInfo.retry).toHaveCount(0);
@@ -509,6 +483,8 @@ test('заказ вне персонального снимка приходит
   page,
   history,
 }) => {
+  const historyPage = new OrderHistoryPage(page);
+  const menu = new ProfileMenu(page);
   const orderInfo = new OrderInfoModal(page);
   await page.goto(orderUrl(createdOrder._id));
   const socket = await history.connection(0);
@@ -524,23 +500,25 @@ test('заказ вне персонального снимка приходит
   await expect(orderInfo.closeButton).toBeEnabled();
   await history.respond(0, { success: true, order: createdOrder });
   await expectReadyOrder(page, orderInfo, createdOrder);
-  await expect(orderInfo.dialogs.getByText('#034535', { exact: true })).toBeVisible();
-  await expect(orderInfo.dialogs.getByText('Создан', { exact: true })).toBeVisible();
-  await expect(backgroundCard(page, createdOrder)).toHaveCount(0);
+  await expect(orderInfo.text('#034535')).toBeVisible();
+  await expect(orderInfo.text('Создан')).toBeVisible();
+  await expect(historyPage.backgroundCard(orderUrl(createdOrder._id)).link).toHaveCount(
+    0
+  );
   await expect(
-    backgroundCard(page, longOrder).getByText('Готовится', { exact: true })
+    historyPage.backgroundCard(orderUrl(longOrder._id)).text('Готовится')
   ).toBeVisible();
 
   socket.send(JSON.stringify(updatedSnapshot));
   await expect(
-    backgroundCard(page, longOrder).getByText('Выполнен', { exact: true })
+    historyPage.backgroundCard(orderUrl(longOrder._id)).text('Выполнен')
   ).toBeVisible();
   await expectReadyOrder(page, orderInfo, createdOrder);
   expect(history.detailRequests).toHaveLength(1);
   await orderInfo.closeByButton();
   await expectHistoryOpen(page, orderInfo);
-  await expectCards(page, updatedSnapshot.orders);
-  await expect(historyLink(page)).toBeFocused();
+  await historyPage.orders.expectCards(updatedSnapshot.orders);
+  await expect(menu.historyLink).toBeFocused();
   expect(history.connections).toHaveLength(1);
 });
 
@@ -548,25 +526,29 @@ test('некорректный ID показывает отсутствие за
   page,
   history,
 }) => {
+  const historyPage = new OrderHistoryPage(page);
+  const menu = new ProfileMenu(page);
   const orderInfo = new OrderInfoModal(page);
   await page.goto(orderUrl('unknown-order'));
   const socket = await history.connection(0);
   await expectNotFound(orderInfo);
   socket.send(JSON.stringify(personalSnapshot));
-  await expect(backgroundCard(page, longOrder)).toBeVisible();
+  await expect(historyPage.backgroundCard(orderUrl(longOrder._id)).link).toBeVisible();
   await expectNotFound(orderInfo);
   expect(history.detailRequests).toHaveLength(0);
 
   await orderInfo.errorCloseButton.click();
   await expectHistoryOpen(page, orderInfo);
-  await expect(historyLink(page)).toBeFocused();
-  await expectCards(page, personalSnapshot.orders);
+  await expect(menu.historyLink).toBeFocused();
+  await historyPage.orders.expectCards(personalSnapshot.orders);
 });
 
 test('HTTP 404 показывает подтверждённое отсутствие заказа', async ({
   page,
   history,
 }) => {
+  const historyPage = new OrderHistoryPage(page);
+  const menu = new ProfileMenu(page);
   const orderInfo = new OrderInfoModal(page);
   await page.goto(orderUrl(createdOrder._id));
   const socket = await history.connection(0);
@@ -580,15 +562,13 @@ test('HTTP 404 показывает подтверждённое отсутст�
 
   await orderInfo.errorCloseButton.click();
   await expectHistoryOpen(page, orderInfo);
-  await expect(historyLink(page)).toBeFocused();
-  await expectCards(page, personalSnapshot.orders);
+  await expect(menu.historyLink).toBeFocused();
+  await historyPage.orders.expectCards(personalSnapshot.orders);
 });
 
 const expectDetailError = async (orderInfo: OrderInfoModal): Promise<void> => {
   await expect(orderInfo.dialogs).toHaveAccessibleName('Не удалось загрузить заказ');
-  await expect(orderInfo.dialogs.getByRole('alert')).toHaveText(
-    'Повторите попытку загрузки.'
-  );
+  await expect(orderInfo.alert).toHaveText('Повторите попытку загрузки.');
 };
 
 const expectFocusInDialog = async (orderInfo: OrderInfoModal): Promise<void> => {
@@ -609,6 +589,8 @@ for (const [failure, firstStatus, retryStatus] of [
     page,
     history,
   }) => {
+    const historyPage = new OrderHistoryPage(page);
+    const menu = new ProfileMenu(page);
     const orderInfo = new OrderInfoModal(page);
     const url = orderUrl(createdOrder._id);
     await page.goto(url);
@@ -624,9 +606,7 @@ for (const [failure, firstStatus, retryStatus] of [
 
     await expectDetailError(orderInfo);
     await expect(page).toHaveURL(url);
-    await expect(
-      orderInfo.dialogs.getByRole('heading', { name: longOrder.name, exact: true })
-    ).toHaveCount(0);
+    await expect(orderInfo.heading(longOrder.name)).toHaveCount(0);
     await expect(orderInfo.closeButton).toBeFocused();
     const originalDialog = await orderInfo.dialogs.evaluateHandle((element) => element);
     const retry = orderInfo.retry;
@@ -658,8 +638,8 @@ for (const [failure, firstStatus, retryStatus] of [
     await expectModalLock(page);
     await orderInfo.closeByEscape();
     await expectHistoryOpen(page, orderInfo);
-    await expect(historyLink(page)).toBeFocused();
-    await expectCards(page, personalSnapshot.orders);
+    await expect(menu.historyLink).toBeFocused();
+    await historyPage.orders.expectCards(personalSnapshot.orders);
     expect(history.detailRequests).toHaveLength(2);
     expect(history.connections).toHaveLength(1);
   });
@@ -669,13 +649,14 @@ test('снимки обновляют открытый заказ и восст�
   page,
   history,
 }) => {
+  const historyPage = new OrderHistoryPage(page);
   const orderInfo = new OrderInfoModal(page);
   await page.goto(historyUrl);
   const socket = await history.connection(0);
   socket.send(JSON.stringify(personalSnapshot));
-  await card(page, longOrder).click();
+  await historyPage.card(orderUrl(longOrder._id)).link.click();
   await expectReadyOrder(page, orderInfo, longOrder);
-  await expect(orderInfo.dialogs.getByText('Готовится', { exact: true })).toBeVisible();
+  await expect(orderInfo.text('Готовится')).toBeVisible();
   await page.keyboard.press('Shift+Tab');
   await expect(orderInfo.composition).toBeFocused();
   const originalDialog = await orderInfo.dialogs.evaluateHandle((element) => element);
@@ -684,9 +665,9 @@ test('снимки обновляют открытый заказ и восст�
   );
 
   socket.send(JSON.stringify(updatedSnapshot));
-  await expect(orderInfo.dialogs.getByText('Выполнен', { exact: true })).toBeVisible();
+  await expect(orderInfo.text('Выполнен')).toBeVisible();
   await expect(
-    backgroundCard(page, longOrder).getByText('Выполнен', { exact: true })
+    historyPage.backgroundCard(orderUrl(longOrder._id)).text('Выполнен')
   ).toBeVisible();
   await expectSameDialog(orderInfo, originalDialog);
   expect(
@@ -706,16 +687,14 @@ test('снимки обновляют открытый заказ и восст�
     })
   );
   await expect(orderInfo.dialogs).toHaveAccessibleName('Некорректные данные заказа');
-  await expect(orderInfo.dialogs.getByRole('alert')).toHaveText(
-    'Состав заказа недоступен в каталоге.'
-  );
+  await expect(orderInfo.alert).toHaveText('Состав заказа недоступен в каталоге.');
   await expect(orderInfo.composition).toHaveCount(0);
   await expect(orderInfo.closeButton).toBeFocused();
   await expectSameDialog(orderInfo, originalDialog);
   await originalDialog.dispose();
   await orderInfo.closeByEscape();
   await expectHistoryOpen(page, orderInfo);
-  await expectCards(page, [repeatedOrder]);
+  await historyPage.orders.expectCards([repeatedOrder]);
   expect(history.connections).toHaveLength(1);
 });
 
@@ -723,6 +702,8 @@ test('Escape отменяет удержанный GET и оставляет и�
   page,
   history,
 }) => {
+  const historyPage = new OrderHistoryPage(page);
+  const menu = new ProfileMenu(page);
   const orderInfo = new OrderInfoModal(page);
   await page.goto(orderUrl(createdOrder._id));
   const socket = await history.connection(0);
@@ -744,10 +725,10 @@ test('Escape отменяет удержанный GET и оставляет и�
   // Освобождаем удержанный route после наблюдаемой отмены со стороны приложения.
   await history.abort(0);
   await expectHistoryOpen(page, orderInfo);
-  await expect(historyLink(page)).toBeFocused();
-  await expectCards(page, personalSnapshot.orders);
+  await expect(menu.historyLink).toBeFocused();
+  await historyPage.orders.expectCards(personalSnapshot.orders);
   socket.send(JSON.stringify(updatedSnapshot));
-  await expectCards(page, updatedSnapshot.orders);
+  await historyPage.orders.expectCards(updatedSnapshot.orders);
   await expect(orderInfo.dialogs).toHaveCount(0);
   expect(history.detailRequests).toHaveLength(1);
   expect(history.connections).toHaveLength(1);

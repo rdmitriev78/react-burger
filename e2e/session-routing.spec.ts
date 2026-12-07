@@ -9,15 +9,16 @@ import {
   expectStorage,
   fillAuth,
 } from './helpers/auth';
-import {
-  add,
-  assemble,
-  card,
-  expectComposition,
-  orderButton,
-  reloadPage,
-} from './helpers/constructor';
+import { add, assemble, expectComposition, reloadPage } from './helpers/constructor';
+import { AppHeader } from './page-objects/app-header';
+import { AuthForm } from './page-objects/auth-form';
+import { BurgerCatalog } from './page-objects/burger-catalog';
+import { BurgerConstructor } from './page-objects/burger-constructor';
+import { OrderHistoryPage } from './page-objects/order-history-page';
+import { OrderInfoModal } from './page-objects/order-info-modal';
 import { ProfileForm } from './page-objects/profile-form';
+import { ProfileMenu } from './page-objects/profile-menu';
+import { SessionCheck } from './page-objects/session-check';
 
 import type { Page } from '@playwright/test';
 
@@ -25,7 +26,7 @@ const profilePath = '/profile?view=recent#fields';
 const historyPath = '/profile/orders?view=recent#list';
 const detailsPath = `/profile/orders/${createdOrder._id}?view=recent#details`;
 const expectConstructorReady = async (page: Page): Promise<void> => {
-  await expect(card(page, main)).toBeVisible();
+  await expect(new BurgerCatalog(page).card(main)).toBeVisible();
   // Полная навигация не должна отменять ещё загружаемые картинки предшественника.
   await expect
     .poll(() =>
@@ -39,22 +40,18 @@ const expectConstructorReady = async (page: Page): Promise<void> => {
 };
 const expectPrivateHidden = async (page: Page): Promise<void> => {
   await expect(new ProfileForm(page).root).toHaveCount(0);
-  await expect(
-    page.getByRole('region', { name: 'История заказов', exact: true })
-  ).toHaveCount(0);
+  await expect(new OrderHistoryPage(page).root).toHaveCount(0);
   await expect(page.getByRole('dialog')).toHaveCount(0);
 };
 const expectDestination = async (page: Page, path: string): Promise<void> => {
   await expect(page).toHaveURL(path);
   if (path.includes('/orders/')) {
-    const dialog = page.getByRole('dialog', { name: 'Информация о заказе' });
-    await expect(dialog).toBeVisible();
-    await expect(dialog.getByRole('heading', { name: /34535/ })).toBeVisible();
+    const orderInfo = new OrderInfoModal(page);
+    await expect(orderInfo.details).toBeVisible();
+    await expect(orderInfo.heading(/34535/, orderInfo.details)).toBeVisible();
   } else if (path.includes('/orders')) {
-    await expect(
-      page.getByRole('region', { name: 'История заказов', exact: true })
-    ).toBeVisible();
-    await expect(page.getByRole('list', { name: 'Заказы пользователя' })).toBeVisible();
+    await expect(new OrderHistoryPage(page).root).toBeVisible();
+    await expect(new OrderHistoryPage(page).orders.root).toBeVisible();
   } else await new ProfileForm(page).expectConfirmed(user);
 };
 
@@ -71,8 +68,8 @@ test.describe('возврат гостя', () => {
       expect(auth.personalSockets).toHaveLength(0);
       expect(auth.details).toHaveLength(0);
       expect(auth.requests('user')).toHaveLength(0);
-      await fillAuth(page);
-      await page.getByLabel('Пароль', { exact: true }).press('Enter');
+      const form = await fillAuth(page);
+      await form.password.press('Enter');
       await auth.reply('login', 0, authResponse, { confirmSession: true });
       await expectDestination(page, path);
       await expectSession(page);
@@ -86,16 +83,14 @@ test.describe('возврат гостя', () => {
     }) => {
       await page.goto(historyPath);
       await expect(page).toHaveURL('/login');
-      await page.getByRole('link', { name: 'Зарегистрироваться', exact: true }).click();
+      const login = new AuthForm(page);
+      await login.alternateLink.click();
       await expect(page).toHaveURL('/register');
-      await page.getByRole('link', { name: 'Войти', exact: true }).click();
+      await new AuthForm(page, true).alternateLink.click();
       await expect(page).toHaveURL('/login');
-      if (register)
-        await page
-          .getByRole('link', { name: 'Зарегистрироваться', exact: true })
-          .click();
-      await fillAuth(page, register);
-      await page.getByLabel('Пароль', { exact: true }).press('Enter');
+      if (register) await login.alternateLink.click();
+      const form = await fillAuth(page, register);
+      await form.password.press('Enter');
       await auth.reply(register ? 'register' : 'login', 0, authResponse, {
         confirmSession: true,
       });
@@ -113,13 +108,13 @@ test.describe('история заменённых auth-маршрутов', () 
     }) => {
       const profileForm = new ProfileForm(page);
       await page.goto('/?before=auth');
-      await expect(page.getByRole('heading', { name: 'Соберите бургер' })).toBeVisible();
+      await expect(new BurgerCatalog(page).heading).toBeVisible();
       await expectConstructorReady(page);
       await page.goto(initial);
       const register = initial === '/register';
       await expect(page).toHaveURL(register ? '/register' : '/login');
-      await fillAuth(page, register);
-      await page.getByLabel('Пароль', { exact: true }).press('Enter');
+      const form = await fillAuth(page, register);
+      await form.password.press('Enter');
       await auth.reply(register ? 'register' : 'login', 0, authResponse, {
         confirmSession: true,
       });
@@ -128,7 +123,7 @@ test.describe('история заменённых auth-маршрутов', () 
       if (destination === '/') await expectConstructorReady(page);
       await page.goBack();
       await expect(page).toHaveURL('/?before=auth');
-      await expect(page.getByRole('heading', { name: 'Соберите бургер' })).toBeVisible();
+      await expect(new BurgerCatalog(page).heading).toBeVisible();
       await expectConstructorReady(page);
       await page.goForward();
       await expect(page).toHaveURL(destination);
@@ -164,15 +159,13 @@ test.describe('подготовленная сессия', () => {
         auth,
       }) => {
         await page.goto(path);
-        await expect(page.getByText('Проверяем сессию…', { exact: true })).toBeVisible();
+        await expect(new SessionCheck(page).loading).toBeVisible();
         await expect(page.getByRole('form')).toHaveCount(0);
         await expect(page).toHaveURL(path);
         expect(auth.requests('user')[0].headers().authorization).toBe(accessToken);
         await auth.reply('user', 0, { success: true, user }, { confirmSession: true });
         await expect(page).toHaveURL('/');
-        await expect(
-          page.getByRole('heading', { name: 'Соберите бургер' })
-        ).toBeVisible();
+        await expect(new BurgerCatalog(page).heading).toBeVisible();
         await expect(page.getByRole('form')).toHaveCount(0);
         expect(auth.requests('login')).toHaveLength(0);
         expect(auth.requests('register')).toHaveLength(0);
@@ -187,7 +180,7 @@ test.describe('подготовленная сессия', () => {
     for (const path of [profilePath, detailsPath]) {
       test(`ждёт подтверждения сессии на ${path}`, async ({ page, auth }) => {
         await page.goto(path);
-        await expect(page.getByText('Проверяем сессию…', { exact: true })).toBeVisible();
+        await expect(new SessionCheck(page).loading).toBeVisible();
         await expect(page).toHaveURL(path);
         // Пока GET /auth/user удерживается, проверяем и экран, и отсутствие запросов истории.
         await expectPrivateHidden(page);
@@ -206,17 +199,15 @@ test.describe('подготовленная сессия', () => {
     }) => {
       await page.goto(detailsPath);
       await auth.abort('user', 0);
-      await expect(
-        page.getByRole('heading', { name: 'Не удалось проверить сессию' })
-      ).toBeVisible();
+      await expect(new SessionCheck(page).error).toBeVisible();
       await expect(page).toHaveURL(detailsPath);
       await expectPrivateHidden(page);
       await expectSession(page);
       expect(auth.personalSockets).toHaveLength(0);
       expect(auth.details).toHaveLength(0);
       expect(auth.requests('user')).toHaveLength(1);
-      await page.getByRole('button', { name: 'Повторить проверку' }).click();
-      await expect(page.getByText('Проверяем сессию…', { exact: true })).toBeVisible();
+      await new SessionCheck(page).retry.click();
+      await expect(new SessionCheck(page).loading).toBeVisible();
       await auth.reply('user', 1, { success: true, user }, { confirmSession: true });
       expect(auth.requests('user')[1].headers().authorization).toBe(accessToken);
       await expectDestination(page, detailsPath);
@@ -229,7 +220,7 @@ test.describe('подготовленная сессия', () => {
     await auth.reply('user', 0, { success: true, user }, { confirmSession: true });
     await profileForm.expectConfirmed(user);
     await reloadPage(page);
-    await expect(page.getByText('Проверяем сессию…', { exact: true })).toBeVisible();
+    await expect(new SessionCheck(page).loading).toBeVisible();
     await expectPrivateHidden(page);
     await expect(page).toHaveURL('/profile');
     await expectSession(page);
@@ -312,15 +303,13 @@ test.describe('подготовленная сессия', () => {
     await page.goto(profilePath);
     await auth.reply('user', 0, { success: false }, { status: 401 });
     await auth.reply('token', 0, { success: false }, { status: 500 });
-    await expect(
-      page.getByRole('heading', { name: 'Не удалось проверить сессию' })
-    ).toBeVisible();
+    await expect(new SessionCheck(page).error).toBeVisible();
     await expect(page).toHaveURL(profilePath);
     await expectPrivateHidden(page);
     await expectSession(page);
     expect(auth.requests('user')).toHaveLength(1);
     expect(auth.requests('token')).toHaveLength(1);
-    await page.getByRole('button', { name: 'Повторить проверку' }).click();
+    await new SessionCheck(page).retry.click();
     await auth.reply('user', 1, { success: false }, { status: 401 });
     await auth.reply(
       'token',
@@ -349,20 +338,21 @@ test.describe('подготовленная сессия', () => {
     await page.goto('/profile');
     await auth.reply('user', 0, { success: true, user }, { confirmSession: true });
     await profileForm.expectConfirmed(user);
-    const logout = page.getByRole('button', { name: 'Выход', exact: true });
+    const menu = new ProfileMenu(page);
+    const { logout } = menu;
     // Клавиатурный фокус задаётся настоящими Tab от поля профиля до кнопки меню.
-    await page.getByLabel('Пароль', { exact: true }).click();
+    await profileForm.field('Пароль').click();
     await page.keyboard.press('Shift+Tab');
     await page.keyboard.press('Shift+Tab');
     await page.keyboard.press('Shift+Tab');
     await expect(logout).toBeFocused();
     await page.keyboard.press('Enter');
-    await expect(page.getByRole('button', { name: 'Выходим…' })).toBeDisabled();
+    await expect(menu.loggingOut).toBeDisabled();
     await page.keyboard.press('Enter');
     expect(auth.requests('logout')).toHaveLength(1);
     await auth.reply('logout', 0, { success: false }, { status: 500 });
     await expect(logout).toBeEnabled();
-    const alert = page.getByRole('alert');
+    const { alert } = menu;
     await expect(alert).toHaveText('Не удалось выйти. Повторите попытку.');
     await expect(alert).not.toHaveAttribute('tabindex');
     await expect(alert).not.toBeFocused();
@@ -370,18 +360,18 @@ test.describe('подготовленная сессия', () => {
     await profileForm.expectConfirmed(user);
     await expect(page).toHaveURL('/profile');
     await logout.dblclick();
-    await expect(page.getByRole('button', { name: 'Выходим…' })).toBeDisabled();
+    await expect(menu.loggingOut).toBeDisabled();
     expect(auth.requests('logout')).toHaveLength(2);
     await auth.reply('logout', 1, { success: true, message: 'Выход подтверждён' });
     for (const request of auth.requests('logout'))
       expectRequest(request, { token: refreshToken });
     await expect(page).toHaveURL('/');
     await expectStorage(page);
-    await page.getByRole('link', { name: 'Личный кабинет' }).click();
+    await new AppHeader(page).profileLink.click();
     await expect(page).toHaveURL('/login');
     await expectPrivateHidden(page);
     await reloadPage(page);
-    await expect(page.getByRole('heading', { name: 'Вход', exact: true })).toBeVisible();
+    await expect(new AuthForm(page).heading).toBeVisible();
     await expectStorage(page);
     expect(auth.requests('user')).toHaveLength(1);
     expect(auth.requests('token')).toHaveLength(0);
@@ -395,16 +385,16 @@ test('гость возвращается после входа к прежне�
   await assemble(page);
   await add(page, main);
   await expectComposition(page, [main, sauce, main], 670);
-  await orderButton(page).click();
+  await new BurgerConstructor(page).orderButton.click();
   await expect(page).toHaveURL('/login');
   await expect(page.getByRole('dialog')).toHaveCount(0);
   expect(auth.orders).toHaveLength(0);
-  await fillAuth(page);
-  const field = page.getByLabel('Пароль', { exact: true });
+  const form = await fillAuth(page);
+  const field = form.password;
   await field.press('Enter');
   await auth.reply('login', 0, { success: false }, { status: 401 });
   await expectAlert(
-    page,
+    form.alert,
     field,
     'Не удалось войти. Проверьте данные и повторите попытку.'
   );
@@ -414,7 +404,7 @@ test('гость возвращается после входа к прежне�
   await auth.reply('login', 1, authResponse, { confirmSession: true });
   await expect(page).toHaveURL('/');
   await expectComposition(page, [main, sauce, main], 670);
-  await expect(orderButton(page)).toBeEnabled();
+  await expect(new BurgerConstructor(page).orderButton).toBeEnabled();
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await expectSession(page);
   expect(auth.orders).toHaveLength(0);

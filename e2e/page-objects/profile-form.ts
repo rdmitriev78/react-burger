@@ -14,6 +14,7 @@ export class ProfileForm {
   readonly cancelButton: Locator;
   readonly savingButton: Locator;
   readonly alert: Locator;
+  readonly status: Locator;
 
   constructor(page: Page) {
     this.root = page.getByRole('form', { name: 'Профиль', exact: true });
@@ -24,6 +25,7 @@ export class ProfileForm {
       exact: true,
     });
     this.alert = this.root.getByRole('alert');
+    this.status = this.root.getByRole('status');
   }
 
   field(label: TProfileLabel): Locator {

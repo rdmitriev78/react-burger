@@ -123,11 +123,7 @@ test('на границе 10 секунд можно прекратить ожи
   await aborted;
   expect(request.failure()).not.toBeNull();
   expect(await request.response()).toBeNull();
-  await expect(
-    orderSubmission.stopped.getByText(
-      'Заказ мог быть создан, но подтверждение не получено.'
-    )
-  ).toBeVisible();
+  await expect(orderSubmission.stoppedMessage).toBeVisible();
   await expect(orderSubmission.closeButton(orderSubmission.stopped)).toBeFocused();
   await expectModalLock(page, orderSubmission.dialogs);
   await orderSubmission.closeByButton();

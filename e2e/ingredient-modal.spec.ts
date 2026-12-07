@@ -1,17 +1,18 @@
 import { expect, main, test } from './fixtures/burger';
 import {
-  card,
   expectModalLock,
   expectUnlocked,
   openConstructor,
   reloadPage,
 } from './helpers/constructor';
+import { AppHeader } from './page-objects/app-header';
+import { BurgerCatalog } from './page-objects/burger-catalog';
 import { IngredientModal } from './page-objects/ingredient-modal';
 
 for (const method of ['close', 'escape', 'overlay'] as const) {
   test(`детали ингредиента, закрытие ${method} и фокус`, async ({ page }) => {
     await openConstructor(page);
-    const source = card(page, main);
+    const source = new BurgerCatalog(page).card(main);
     const modal = new IngredientModal(page);
     if (method === 'escape') {
       await source.focus();
@@ -21,7 +22,7 @@ for (const method of ['close', 'escape', 'overlay'] as const) {
     await modal.expectDetails(main);
     await expectModalLock(page, modal.dialogs);
     // Клик по содержимому окна должен оставить детали открытыми.
-    await modal.dialogs.getByRole('heading', { name: main.name }).click();
+    await modal.clickTitle(main);
     await expect(modal.dialogs).toBeVisible();
     if (method === 'close') await modal.closeByButton();
     else if (method === 'escape') await modal.closeByEscape();
@@ -34,7 +35,7 @@ for (const method of ['close', 'escape', 'overlay'] as const) {
 }
 
 test('прямая ссылка, reload и замена записи при закрытии', async ({ page }) => {
-  const source = card(page, main);
+  const source = new BurgerCatalog(page).card(main);
   const modal = new IngredientModal(page);
   // Метка в URL позволяет отличить предшественника от главной после закрытия окна.
   await page.goto('/?before=direct');
@@ -45,9 +46,7 @@ test('прямая ссылка, reload и замена записи при за
   await modal.expectDetails(main);
   await modal.closeByButton();
   await expect(page).toHaveURL('/');
-  await expect(
-    page.getByRole('link', { name: 'Конструктор', exact: true })
-  ).toBeFocused();
+  await expect(new AppHeader(page).constructorLink).toBeFocused();
   await expectUnlocked(page);
   await page.goBack();
   await expect(page).toHaveURL('/?before=direct');
@@ -62,7 +61,7 @@ test('прямая ссылка, reload и замена записи при за
 test('reload перехода с карточки, Закрыть, Назад и Вперёд', async ({ page }) => {
   await openConstructor(page);
   const modal = new IngredientModal(page);
-  await card(page, main).click();
+  await new BurgerCatalog(page).card(main).click();
   await modal.expectDetails(main);
   await reloadPage(page);
   await modal.expectDetails(main);
@@ -81,16 +80,11 @@ test('reload перехода с карточки, Закрыть, Назад и
 test('неизвестный ингредиент при успешно загруженном каталоге', async ({ page }) => {
   await page.goto('/ingredients/unknown-ingredient');
   const modal = new IngredientModal(page);
-  const dialog = page.getByRole('dialog', { name: 'Ингредиент не найден' });
-  await expect(
-    dialog.getByText(
-      'Проверьте ссылку или выберите другой ингредиент на главной странице.'
-    )
-  ).toBeVisible();
+  await expect(modal.notFoundMessage).toBeVisible();
   await expectModalLock(page, modal.dialogs);
   await modal.closeByButton();
   await expect(page).toHaveURL('/');
   await expectUnlocked(page);
-  await card(page, main).click();
+  await new BurgerCatalog(page).card(main).click();
   await modal.expectDetails(main);
 });

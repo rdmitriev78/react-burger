@@ -1,5 +1,8 @@
 import { expect } from '@playwright/test';
 
+import { AppHeader } from '../page-objects/app-header';
+import { BurgerCatalog } from '../page-objects/burger-catalog';
+
 import type { ProfileForm } from '../page-objects/profile-form';
 import type { Page } from '@playwright/test';
 
@@ -10,9 +13,9 @@ import type { Page } from '@playwright/test';
  * @param form - Объект формы на этой странице.
  */
 export const leaveProfile = async (page: Page, form: ProfileForm): Promise<void> => {
-  await page.getByRole('link', { name: 'Конструктор', exact: true }).click();
+  await new AppHeader(page).constructorLink.click();
   await expect(page).toHaveURL('/');
-  await expect(page.getByRole('heading', { name: 'Соберите бургер' })).toBeVisible();
+  await expect(new BurgerCatalog(page).heading).toBeVisible();
   await expect(form.root).toHaveCount(0);
   // Не уходим со страницы с ещё загружающимися картинками каталога.
   await expect(page.locator('img').first()).toBeVisible();
@@ -33,7 +36,7 @@ export const leaveProfile = async (page: Page, form: ProfileForm): Promise<void>
  * @param form - Объект формы для проверки после перехода.
  */
 export const returnToProfile = async (page: Page, form: ProfileForm): Promise<void> => {
-  await page.getByRole('link', { name: 'Личный кабинет', exact: true }).click();
+  await new AppHeader(page).profileLink.click();
   await expect(page).toHaveURL('/profile');
   await expect(form.root).toBeVisible();
 };

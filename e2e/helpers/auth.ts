@@ -6,6 +6,8 @@ import {
   recoveryEmail,
   submittedUser,
 } from '../fixtures/auth';
+import { AuthForm } from '../page-objects/auth-form';
+import { PasswordRecoveryForm } from '../page-objects/password-recovery-form';
 
 import type { Locator, Page, Request } from '@playwright/test';
 
@@ -19,17 +21,14 @@ export const fillAuth = async (
   page: Page,
   register = false,
   password = credentials.password
-): Promise<void> => {
-  await expect(
-    page.getByRole('form', { name: register ? 'Регистрация' : 'Вход', exact: true })
-  ).toBeVisible();
-  if (register) await page.getByLabel('Имя', { exact: true }).fill(submittedUser.name);
-  await page.getByLabel('E-mail', { exact: true }).fill(credentials.email);
-  await expect(page.getByLabel('E-mail', { exact: true })).toHaveValue(
-    credentials.email
-  );
-  await page.getByLabel('Пароль', { exact: true }).fill(password);
-  await expect(page.getByLabel('Пароль', { exact: true })).toHaveValue(password);
+): Promise<AuthForm> => {
+  const form = new AuthForm(page, register);
+  await form.fill({
+    ...credentials,
+    password,
+    name: register ? submittedUser.name : undefined,
+  });
+  return form;
 };
 
 /**
@@ -73,16 +72,15 @@ export const expectRequest = (
 
 /**
  * Проверяет текст сообщения об ошибке и то, что фокус остаётся на указанном поле.
- * @param page - Страница, на которой появляется сообщение с ролью `alert`.
+ * @param alert - Сообщение об ошибке формы.
  * @param field - Локатор поля, которое должно оставаться в фокусе.
  * @param message - Ожидаемый текст сообщения.
  */
 export const expectAlert = async (
-  page: Page,
+  alert: Locator,
   field: Locator,
   message: string
 ): Promise<void> => {
-  const alert = page.getByRole('alert');
   await expect(alert).toHaveText(message);
   await expect(alert).not.toHaveAttribute('tabindex');
   await expect(alert).not.toBeFocused();
@@ -99,31 +97,30 @@ export const fillRecovery = async (
   page: Page,
   reset: boolean,
   code = recoveryCode
-): Promise<void> => {
-  if (reset) {
-    await page.getByLabel('Введите новый пароль', { exact: true }).fill('a');
-    await page.getByLabel('Введите код из письма', { exact: true }).fill(code);
-  } else await page.getByLabel('Укажите e-mail', { exact: true }).fill(recoveryEmail);
+): Promise<PasswordRecoveryForm> => {
+  const form = new PasswordRecoveryForm(page, reset);
+  if (reset) await form.fillReset('a', code);
+  else await form.email.fill(recoveryEmail);
+  return form;
 };
 
 /**
  * Проверяет, что Tab и Shift+Tab пропускают сообщение об ошибке при обходе формы.
  * @param page - Страница с формой и видимым сообщением об ошибке.
  * @param browserName - Движок браузера. Для WebKit проверяется обход с возвратом к первому полю.
- * @param buttonName - Доступное имя кнопки, которую фокус получает после первого Tab.
- * @param linkName - Доступное имя следующей ссылки в Chromium и Firefox.
- * @param firstField - Подпись первого поля, к которому возвращается фокус в WebKit.
+ * @param form - Локаторы кнопки, следующей ссылки и первого поля формы.
  */
 export const expectAlertSkippedByTab = async (
   page: Page,
   browserName: string,
-  buttonName: string,
-  linkName: string,
-  firstField: string
+  {
+    submit,
+    alternateLink,
+    firstField,
+  }: Pick<AuthForm, 'submit' | 'alternateLink' | 'firstField'>
 ): Promise<void> => {
-  const button = page.getByRole('button', { name: buttonName, exact: true });
   await page.keyboard.press('Tab');
-  await expect(button).toBeFocused();
+  await expect(submit).toBeFocused();
   await page.keyboard.press('Tab');
   if (browserName === 'webkit') {
     // Windows WebKit пропускает ссылки даже с Alt+Tab (focus-probe.mjs).
@@ -132,14 +129,14 @@ export const expectAlertSkippedByTab = async (
       .poll(() => page.evaluate(() => document.activeElement?.tagName))
       .toBe('BODY');
     await page.keyboard.press('Tab');
-    await expect(page.getByLabel(firstField, { exact: true })).toBeFocused();
+    await expect(firstField).toBeFocused();
     await page.keyboard.press('Shift+Tab');
     await expect
       .poll(() => page.evaluate(() => document.activeElement?.tagName))
       .toBe('BODY');
   } else {
-    await expect(page.getByRole('link', { name: linkName, exact: true })).toBeFocused();
+    await expect(alternateLink).toBeFocused();
   }
   await page.keyboard.press('Shift+Tab');
-  await expect(button).toBeFocused();
+  await expect(submit).toBeFocused();
 };

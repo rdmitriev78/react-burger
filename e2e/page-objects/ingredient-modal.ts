@@ -9,6 +9,7 @@ import type { Locator, Page } from '@playwright/test';
 export class IngredientModal {
   /** Все диалоги страницы для проверки блокировки фона и полного закрытия. */
   readonly dialogs: Locator;
+  readonly notFoundMessage: Locator;
   private readonly details: Locator;
   private readonly page: Page;
 
@@ -16,6 +17,13 @@ export class IngredientModal {
     this.page = page;
     this.dialogs = page.getByRole('dialog');
     this.details = page.getByRole('dialog', { name: 'Детали ингредиента' });
+    this.notFoundMessage = page
+      .getByRole('dialog', { name: 'Ингредиент не найден' })
+      .getByText('Проверьте ссылку или выберите другой ингредиент на главной странице.');
+  }
+
+  clickTitle(ingredient: TIngredient): Promise<void> {
+    return this.dialogs.getByRole('heading', { name: ingredient.name }).click();
   }
 
   closeByButton(): Promise<void> {

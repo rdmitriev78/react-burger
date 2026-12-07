@@ -1,37 +1,9 @@
 import { bun, expect, main, sauce } from '../fixtures/burger';
+import { BurgerCatalog } from '../page-objects/burger-catalog';
+import { BurgerConstructor } from '../page-objects/burger-constructor';
 
 import type { TIngredient } from '../../src/types/ingredient';
 import type { Locator, Page, Request } from '@playwright/test';
-
-/**
- * Возвращает локатор кнопки «Оформить заказ».
- * @param page - Страница с конструктором.
- */
-export const orderButton = (page: Page): Locator =>
-  page.getByRole('button', { name: 'Оформить заказ', exact: true });
-
-/**
- * Возвращает локатор карточки ингредиента в каталоге.
- * @param page - Страница с каталогом.
- * @param ingredient - Ингредиент, по названию которого ищется карточка.
- */
-export const card = (page: Page, ingredient: TIngredient): Locator =>
-  page.getByRole('button', { name: ingredient.name, exact: true });
-
-/**
- * Возвращает локатор подписей строк конструктора для проверки состава и порядка.
- * @param page - Страница с конструктором.
- */
-export const rows = (page: Page): Locator =>
-  page.getByTestId('constructor-drop-zone').locator('.constructor-element__text');
-
-/**
- * Возвращает локатор кнопок перемещения указанного ингредиента в конструкторе.
- * @param page - Страница с конструктором.
- * @param ingredient - Ингредиент, по названию которого ищутся кнопки его экземпляров.
- */
-export const handle = (page: Page, ingredient: TIngredient): Locator =>
-  page.getByRole('button', { name: `Переместить ${ingredient.name}`, exact: true });
 
 /**
  * Открывает главную страницу и ждёт появления карточки тестовой булки в каталоге.
@@ -39,7 +11,7 @@ export const handle = (page: Page, ingredient: TIngredient): Locator =>
  */
 export const openConstructor = async (page: Page): Promise<void> => {
   await page.goto('/');
-  await expect(card(page, bun)).toBeVisible();
+  await expect(new BurgerCatalog(page).card(bun)).toBeVisible();
 };
 
 /**
@@ -48,13 +20,8 @@ export const openConstructor = async (page: Page): Promise<void> => {
  * @param ingredient - Ингредиент, карточку которого нужно перетащить.
  */
 export const add = async (page: Page, ingredient: TIngredient): Promise<void> => {
-  // Изменение счётчика доказывает добавление: одного завершения dragTo недостаточно.
-  const source = card(page, ingredient);
-  const before = await source.getAttribute('aria-describedby');
-  const description = page.locator(`[id="${before}"]`);
-  const oldText = await description.textContent();
-  await source.dragTo(page.getByTestId('constructor-drop-zone'));
-  await expect(description).not.toHaveText(oldText ?? '');
+  const builder = new BurgerConstructor(page);
+  await new BurgerCatalog(page).dragIngredient(ingredient, builder.dropZone);
   await expect(page.getByRole('dialog')).toHaveCount(0);
 };
 
@@ -65,37 +32,9 @@ export const add = async (page: Page, ingredient: TIngredient): Promise<void> =>
 export const assemble = async (page: Page): Promise<Locator> => {
   await openConstructor(page);
   for (const ingredient of [bun, main, sauce]) await add(page, ingredient);
-  const submit = orderButton(page);
+  const submit = new BurgerConstructor(page).orderButton;
   await expect(submit).toBeEnabled();
   return submit;
-};
-
-/**
- * Проверяет количество ингредиента в конструкторе по бейджу и доступному описанию карточки.
- * @param page - Страница с каталогом.
- * @param ingredient - Ингредиент, на карточке которого проверяется счётчик.
- * @param count - Ожидаемое количество. При нуле бейдж должен отсутствовать.
- */
-export const expectCount = async (
-  page: Page,
-  ingredient: TIngredient,
-  count: number
-): Promise<void> => {
-  const ingredientCard = card(page, ingredient);
-  // Видимый бейдж и доступное описание проверяем отдельно: один не заменяет другой.
-  const counter = ingredientCard.locator('.counter__num');
-  if (count) {
-    await expect(counter).toBeVisible();
-    await expect(counter).toHaveText(String(count));
-    await expect(ingredientCard).toHaveAccessibleDescription(
-      `Цена: ${ingredient.price} кредитов. В конструкторе: ${count}.`
-    );
-  } else {
-    await expect(counter).toHaveCount(0);
-    await expect(ingredientCard).toHaveAccessibleDescription(
-      `Цена: ${ingredient.price} кредитов.`
-    );
-  }
 };
 
 /**
@@ -111,16 +50,17 @@ export const expectComposition = async (
   price: number,
   selectedBun: TIngredient = bun
 ): Promise<void> => {
-  await expect(rows(page)).toHaveText([
+  const builder = new BurgerConstructor(page);
+  const catalog = new BurgerCatalog(page);
+  await expect(builder.rows).toHaveText([
     `${selectedBun.name} (верх)`,
     ...fillings.map((item) => item.name),
     `${selectedBun.name} (низ)`,
   ]);
-  await expect(page.getByTestId('constructor-price')).toHaveText(String(price));
-  await expectCount(page, selectedBun, 2);
+  await expect(builder.price).toHaveText(String(price));
+  await catalog.expectCount(selectedBun, 2);
   for (const ingredient of [main, sauce])
-    await expectCount(
-      page,
+    await catalog.expectCount(
       ingredient,
       fillings.filter((item) => item._id === ingredient._id).length
     );
@@ -161,17 +101,15 @@ export const closeDialog = async (
  * @param page - Страница, на которой конструктор должен быть пустым.
  * @param submit - Локатор кнопки оформления на этой странице.
  */
-export const expectEmpty = async (
-  page: Page,
-  submit = orderButton(page)
-): Promise<void> => {
-  const zone = page.getByTestId('constructor-drop-zone');
+export const expectEmpty = async (page: Page, submit?: Locator): Promise<void> => {
+  const builder = new BurgerConstructor(page);
+  const catalog = new BurgerCatalog(page);
   for (const text of ['Выберите булки', 'Выберите начинку', 'Перетащите сюда булку'])
-    await expect(zone.getByText(text, { exact: true })).toBeVisible();
-  await expect(rows(page)).toHaveCount(0);
-  await expect(page.getByTestId('constructor-price')).toHaveText('0');
-  for (const ingredient of [bun, main, sauce]) await expectCount(page, ingredient, 0);
-  await expect(submit).toBeDisabled();
+    await expect(builder.placeholder(text)).toBeVisible();
+  await expect(builder.rows).toHaveCount(0);
+  await expect(builder.price).toHaveText('0');
+  for (const ingredient of [bun, main, sauce]) await catalog.expectCount(ingredient, 0);
+  await expect(submit ?? builder.orderButton).toBeDisabled();
 };
 
 /**

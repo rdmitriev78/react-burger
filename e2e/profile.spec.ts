@@ -4,6 +4,7 @@ import { confirmedUser, expect, profileResponse, test } from './fixtures/profile
 import { accessToken, user } from './fixtures/session';
 import { expectRequest, expectSession } from './helpers/auth';
 import { leaveProfile, returnToProfile } from './helpers/profile';
+import { BurgerCatalog } from './page-objects/burger-catalog';
 import { ProfileForm, profileLabels } from './page-objects/profile-form';
 
 import type { TProfileLabel } from './page-objects/profile-form';
@@ -293,7 +294,7 @@ test('сохранение продолжается после ухода, по�
   await profile.respond(0);
   await (await response).finished();
   await expect(page).toHaveURL('/');
-  await expect(page.getByRole('heading', { name: 'Соберите бургер' })).toBeVisible();
+  await expect(new BurgerCatalog(page).heading).toBeVisible();
   await expect(profileForm.root).toHaveCount(0);
   await returnToProfile(page, profileForm);
   await profileForm.expectView(confirmedUser);
@@ -313,7 +314,7 @@ test('возврат до ответа показывает общее ожид�
   await leaveProfile(page, profileForm);
   await returnToProfile(page, profileForm);
   await expect(profileForm.root).toHaveAttribute('aria-busy', 'true');
-  await expect(profileForm.root.getByRole('status')).toHaveText('Сохраняем…');
+  await expect(profileForm.status).toHaveText('Сохраняем…');
   // Черновик принадлежит ушедшей форме; новая показывает подтверждённый user.
   await profileForm.expectConfirmed(user);
   for (const label of profileLabels) {
@@ -330,7 +331,7 @@ test('возврат до ответа показывает общее ожид�
   expectRequest(profile.patches[0], draft, accessToken);
   await profile.respond(0);
   await profileForm.expectView(confirmedUser);
-  await expect(profileForm.root.getByRole('status')).toHaveCount(0);
+  await expect(profileForm.status).toHaveCount(0);
   await expectSession(page);
   expect(profile.users).toHaveLength(1);
   expect(profile.patches).toHaveLength(1);
