@@ -24,7 +24,7 @@ import { createTestStorage } from '@services/auth/auth-test-utils';
 import { saveTokens } from '@services/auth/token-storage';
 import { createTestStore } from '@services/store-test-utils';
 
-describe('маршрутное окно ленты', () => {
+describe('Лента заказов и маршрутные детали', () => {
   let store: ReturnType<typeof createTestStore>;
   let router: ReturnType<typeof createMemoryRouter>;
   let unsubscribe: (() => void) | undefined;

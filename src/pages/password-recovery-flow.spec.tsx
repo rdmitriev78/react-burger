@@ -29,8 +29,10 @@ import {
 } from '@services/password-recovery/password-recovery-storage';
 import { createTestStore } from '@services/store-test-utils';
 
-const email = 'recovery@example.test';
-const code = ' 001-AbC ';
+import {
+  recoveryCode as code,
+  recoveryEmail as email,
+} from '../test/fixtures/password-recovery';
 const json = (
   body: unknown = { success: true, message: 'Подтверждено' },
   status = 200

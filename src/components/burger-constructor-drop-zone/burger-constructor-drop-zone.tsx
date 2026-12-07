@@ -48,6 +48,7 @@ export const BurgerConstructorDropZone = ({
   return (
     <div
       ref={dropRef}
+      data-testid="constructor-drop-zone"
       className={`${styles.burger_structure} ${isOver ? styles.burger_structure_hover : ''} mb-10 ml-4`}
     >
       {children}

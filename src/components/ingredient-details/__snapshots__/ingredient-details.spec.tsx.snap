@@ -1,0 +1,72 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`снимок IngredientDetails > сохраняет разметку изображения, названия и пищевой ценности 1`] = `
+<DocumentFragment>
+  <div
+    class="_details_4de3cc"
+  >
+    <img
+      alt="Флюоресцентная булка"
+      class="_image_4de3cc"
+      src="/test-ingredient.svg"
+    />
+    <h3
+      class="text text_type_main-medium mt-4 mb-8"
+    >
+      Флюоресцентная булка
+    </h3>
+    <dl
+      class="_nutrients_4de3cc"
+    >
+      <div>
+        <dt
+          class="text text_type_main-default text_color_inactive"
+        >
+          Калории, ккал
+        </dt>
+        <dd
+          class="_value_4de3cc text text_type_digits-default text_color_inactive mt-2"
+        >
+          420
+        </dd>
+      </div>
+      <div>
+        <dt
+          class="text text_type_main-default text_color_inactive"
+        >
+          Белки, г
+        </dt>
+        <dd
+          class="_value_4de3cc text text_type_digits-default text_color_inactive mt-2"
+        >
+          12
+        </dd>
+      </div>
+      <div>
+        <dt
+          class="text text_type_main-default text_color_inactive"
+        >
+          Жиры, г
+        </dt>
+        <dd
+          class="_value_4de3cc text text_type_digits-default text_color_inactive mt-2"
+        >
+          8
+        </dd>
+      </div>
+      <div>
+        <dt
+          class="text text_type_main-default text_color_inactive"
+        >
+          Углеводы, г
+        </dt>
+        <dd
+          class="_value_4de3cc text text_type_digits-default text_color_inactive mt-2"
+        >
+          64
+        </dd>
+      </div>
+    </dl>
+  </div>
+</DocumentFragment>
+`;
